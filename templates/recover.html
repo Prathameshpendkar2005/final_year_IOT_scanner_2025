@@ -1,153 +1,148 @@
+
 {% extends "base.html" %}
 {% block content %}
 
 <div class="container mt-4">
   <h2 class="mb-4">🛠 NIST Phase 5: Recover</h2>
 
-  <!-- Start Scan Button -->
-  <div class="text-center mb-4">
-    <button id="scanBtn" class="btn btn-primary">
-      🔄 Start Recovery Scan
-    </button>
-  </div>
 
-  <!-- OTA Progress -->
-  <div class="mb-4">
-    <h5>📡 OTA Update Progress</h5>
-    <div class="progress" style="height: 25px;">
-      <div id="otaProgress" class="progress-bar bg-primary" role="progressbar"
-           style="width: 0%;" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">0%
-      </div>
+
+  <!-- Logs & Backup Management -->
+  <div class="mb-5">
+    <h4>📜 Logs &amp; Backup Management</h4>
+    <!-- Backup Table -->
+    <div class="mb-3">
+      <table class="table table-bordered table-striped">
+        <thead class="table-light">
+          <tr>
+            <th>Log File</th>
+            <th>Saved In</th>
+            <th>Encrypted</th>
+            <th>Hashed</th>
+            <th>In Git</th>
+            <th>In Drive</th>
+            <th>In Local</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for log in log_backup_table %}
+          <tr>
+            <td>{{ log.filename }}</td>
+            <td>{{ log.locations|join(', ') }}</td>
+            <td>{% if log.encrypted %}✔️{% else %}❌{% endif %}</td>
+            <td>{% if log.hashed %}✔️{% else %}❌{% endif %}</td>
+            <td>{% if log.git %}✔️{% else %}❌{% endif %}</td>
+            <td>{% if log.drive %}✔️{% else %}❌{% endif %}</td>
+            <td>{% if log.local %}✔️{% else %}❌{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% if log_backup_table|length == 0 %}
+        <div class="alert alert-info">No logs found.</div>
+      {% endif %}
     </div>
-  </div>
-
-  <!-- Recovery Mechanisms -->
-  <div id="recoverySection" style="display: none;">
-    <div class="mb-5">
-      <h4>⚙ Recovery Mechanisms</h4>
-      <div id="mechanismsContainer" class="row"></div>
+    <!-- Timeline & Sequence -->
+    <div class="mb-4">
+      <h5>🕒 Log Timeline & Sequence</h5>
+      <ul class="list-group">
+        {% for event in log_timeline %}
+        <li class="list-group-item d-flex justify-content-between align-items-center">
+          <span>{{ event.timestamp }} - <b>{{ event.filename }}</b></span>
+          <span class="badge bg-info">{{ event.status }}</span>
+        </li>
+        {% endfor %}
+        {% if log_timeline|length == 0 %}
+        <li class="list-group-item">No timeline events found.</li>
+        {% endif %}
+      </ul>
     </div>
-
-    <!-- IoT Devices -->
-    <div class="mb-5">
-      <h4>🔧 IoT Devices</h4>
-      <div id="devicesContainer" class="row"></div>
-    </div>
-
-    <!-- Logs -->
-    <div class="mb-5">
-      <h4>📜 Logs</h4>
-      <pre id="logsContainer" class="bg-dark text-light p-3 rounded" style="max-height: 300px; overflow-y: auto;"></pre>
-    </div>
-
-    <!-- Summary -->
-    <div id="summaryContainer" class="text-center mb-5"></div>
+    <!-- Clear Logs Option -->
+    <button id="clearLogsBtn" class="btn btn-outline-danger mb-2">Clear All Logs</button>
+    <!-- Diversify Button -->
+    <button id="diversifyBtn" class="btn btn-outline-success mb-2">Diversify Log (Save to S3 &amp; Git)</button>
+    <!-- Retention Info -->
+    <div class="small text-muted mb-2">Retention: Logs older than 3 months are deleted automatically.</div>
+    <!-- Daily Zip Download -->
+    <a href="/download-latest-zip" class="btn btn-outline-primary btn-sm mb-2">Download Latest Daily Zip</a>
+    <!-- Logs Output removed as requested -->
+    <!-- Alert Display -->
+    <div id="logAlert"></div>
+    <!-- Backup Status and Mechanisms Containers for JS -->
+    <div id="backupStatusContainer" class="my-3"></div>
+    <div id="mechanismsContainer" class="row"></div>
   </div>
 </div>
 
 <script>
-  document.getElementById("scanBtn").addEventListener("click", async () => {
-    const btn = document.getElementById("scanBtn");
-    const ota = document.getElementById("otaProgress");
-    const recoverySection = document.getElementById("recoverySection");
-    const mechContainer = document.getElementById("mechanismsContainer");
-    const devContainer = document.getElementById("devicesContainer");
-    const logs = document.getElementById("logsContainer");
-    const summary = document.getElementById("summaryContainer");
-
-    btn.disabled = true;
-    btn.innerText = "⏳ Scanning...";
-    ota.style.width = "0%";
-    ota.innerText = "0%";
-    ota.className = "progress-bar bg-primary";
-    recoverySection.style.display = "none";
-    mechContainer.innerHTML = "";
-    devContainer.innerHTML = "";
-    logs.innerText = "";
-    summary.innerHTML = "";
-
-    // --- Animate OTA Progress to 100% ---
-    let otaProgress = 0;
-    const progressInterval = setInterval(() => {
-      otaProgress += 2; // speed of fill
-      if (otaProgress > 100) otaProgress = 100;
-
-      ota.style.width = otaProgress + "%";
-      ota.innerText = otaProgress + "%";
-
-      if (otaProgress < 40) ota.className = "progress-bar bg-primary";
-      else if (otaProgress < 80) ota.className = "progress-bar bg-warning";
-      else ota.className = "progress-bar bg-success";
-
-      if (otaProgress === 100) {
-        clearInterval(progressInterval);
-        loadResults();
+// On page load, fetch backup status and mechanisms
+window.addEventListener('DOMContentLoaded', async () => {
+  const backupStatusContainer = document.getElementById('backupStatusContainer');
+  const mechanismsContainer = document.getElementById('mechanismsContainer');
+  // Fetch backup status and mechanisms
+  try {
+    const res = await fetch('/api/recovery/scan', { method: 'POST' });
+    const backendData = await res.json();
+    // Show backup status summary
+    let backupStatusHtml = '';
+    backendData.mechanisms.forEach(m => {
+      if (m.name.toLowerCase().includes('backup') || m.name.toLowerCase().includes('restore')) {
+        const color = m.status === 'completed' ? 'success' : (m.status === 'in-progress' ? 'warning' : 'secondary');
+        backupStatusHtml += `<div class="alert alert-${color}"><b>${m.name}:</b> ${m.status.replace('-', ' ').toUpperCase()}<br>${m.description}</div>`;
       }
-    }, 100);
+    });
+    backupStatusContainer.innerHTML = backupStatusHtml || '<div class="alert alert-info">No backup status available.</div>';
+    // Show all mechanisms
+    mechanismsContainer.innerHTML = backendData.mechanisms.map(m => {
+      const color = m.status === 'completed' ? 'success' : (m.status === 'in-progress' ? 'warning' : 'secondary');
+      return `<div class="col-md-6 mb-3"><div class="card border-${color}"><div class="card-body"><h5 class="card-title">${m.name}</h5><p class="card-text">${m.description}</p><span class="badge bg-${color}">${m.status}</span></div></div></div>`;
+    }).join('');
+    // Show logs (removed logsContainer, so skip this line)
+    // if (document.getElementById('logsContainer')) {
+    //   document.getElementById('logsContainer').innerText = backendData.logs.join('\n');
+    // }
+  } catch (err) {
+    backupStatusContainer.innerHTML = `<div class='alert alert-danger'>❌ Error loading backup status: ${err}</div>`;
+  }
+});
+// Diversify Log Button
+document.getElementById("diversifyBtn").addEventListener("click", async () => {
+  const btn = document.getElementById("diversifyBtn");
+  btn.disabled = true;
+  btn.innerText = "⏳ Diversifying...";
+  const alertDiv = document.getElementById("logAlert");
+  alertDiv.innerHTML = "";
+  try {
+    const res = await fetch("/diversify-log", { method: "POST" });
+    const data = await res.json();
+    alertDiv.innerHTML = `<div class='alert alert-success'>${data.message}</div>`;
+    setTimeout(() => window.location.reload(), 1200);
+  } catch (err) {
+    alertDiv.innerHTML = `<div class='alert alert-danger'>❌ Error: ${err}</div>`;
+  }
+  btn.disabled = false;
+  btn.innerText = "Diversify Log (Save to S3 & Git)";
+});
 
-    // --- Fetch Backend Data in Parallel ---
-    let backendData = null;
-    try {
-      const res = await fetch("/api/recovery/scan", { method: "POST" });
-      backendData = await res.json();
-    } catch (err) {
-      alert("❌ Error during recovery scan: " + err);
-      clearInterval(progressInterval);
-      btn.disabled = false;
-      btn.innerText = "🔄 Start Recovery Scan";
-      return;
-    }
-
-    // --- Display Data After Progress Completes ---
-    async function loadResults() {
-      recoverySection.style.display = "block";
-
-      // Mechanisms
-      backendData.mechanisms.forEach(m => {
-        const color =
-          m.status === "completed" ? "success" :
-          m.status === "in-progress" ? "warning" : "secondary";
-        mechContainer.innerHTML += `
-          <div class="col-md-6 mb-3">
-            <div class="card border-${color}">
-              <div class="card-body">
-                <h5 class="card-title">${m.name}</h5>
-                <p class="card-text">${m.description}</p>
-                <span class="badge bg-${color}">${m.status}</span>
-              </div>
-            </div>
-          </div>`;
-      });
-
-      // Devices
-      backendData.devices.forEach(d => {
-        const color = d.status === "recovered" ? "success" : "warning";
-        devContainer.innerHTML += `
-          <div class="col-md-3 mb-3">
-            <div class="card border-${color}">
-              <div class="card-body text-center">
-                <h6>${d.name}</h6>
-                <p class="text-muted">${d.type}</p>
-                <span class="badge bg-${color}">${d.status}</span>
-              </div>
-            </div>
-          </div>`;
-      });
-
-      // Logs
-      logs.innerText = backendData.logs.join("\n");
-
-      // Summary
-      const recovered = backendData.devices.filter(d => d.status === "recovered").length;
-      summary.innerHTML = `
-        <div class="alert alert-success shadow-sm mt-4">
-          ✅ <strong>Recovery Complete:</strong> ${recovered}/${backendData.devices.length} devices successfully recovered.
-        </div>`;
-
-      btn.disabled = false;
-      btn.innerText = "🔄 Start Recovery Scan";
-    }
-  });
+// Clear Logs Button
+document.getElementById("clearLogsBtn").addEventListener("click", async () => {
+  if (!confirm("Are you sure you want to clear all logs? This cannot be undone.")) return;
+  const btn = document.getElementById("clearLogsBtn");
+  btn.disabled = true;
+  btn.innerText = "⏳ Clearing...";
+  const alertDiv = document.getElementById("logAlert");
+  alertDiv.innerHTML = "";
+  try {
+    const res = await fetch("/clear-logs", { method: "POST" });
+    const data = await res.json();
+    alertDiv.innerHTML = `<div class='alert alert-warning'>${data.message}</div>`;
+    setTimeout(() => window.location.reload(), 1200);
+  } catch (err) {
+    alertDiv.innerHTML = `<div class='alert alert-danger'>❌ Error: ${err}</div>`;
+  }
+  btn.disabled = false;
+  btn.innerText = "Clear All Logs";
+});
 </script>
 
 {% endblock %}

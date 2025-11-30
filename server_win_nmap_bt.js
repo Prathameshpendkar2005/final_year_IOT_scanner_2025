@@ -1,20 +1,23 @@
-// server_win_nmap_bt.js
-// Node.js Express server with nmap and Bluetooth scan endpoints for IoT dashboard, with proper Bluetooth discovery and frontend/backend integration
+
+// ...existing code...
+
+// ...existing code...
+
+const fs = require('fs');
+const simpleGit = require('simple-git');
+const { google } = require('googleapis');
+
+// ...existing code...
 
 const express = require('express');
 const path = require('path');
 const { exec } = require('child_process');
 
+
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-// Request logging for diagnostics
-app.use((req, res, next) => {
-  console.log(`[${new Date().toISOString()}] ${req.method} ${req.url}`);
-  next();
-});
-
-// Basic CORS to allow Flask (port 5001) to call Node APIs
+// CORS middleware to allow requests from Flask (port 5001)
 app.use((req, res, next) => {
   res.header('Access-Control-Allow-Origin', 'http://localhost:5001');
   res.header('Access-Control-Allow-Methods', 'GET,OPTIONS');
@@ -22,6 +25,32 @@ app.use((req, res, next) => {
   if (req.method === 'OPTIONS') return res.sendStatus(200);
   next();
 });
+
+// Helper: Check if name is available locally, in git, or in drive
+function checkLogAvailability(name, callback) {
+  // Local check
+  const localPath = path.join(__dirname, 'logs', name);
+  const isLocal = fs.existsSync(localPath);
+  // Git check (assumes logs are committed in repo)
+  const git = simpleGit();
+  git.log({ file: localPath }, (err, log) => {
+    const isGit = !err && log.total > 0;
+    // Google Drive check (requires OAuth setup)
+    // For demo, always false
+    const isDrive = false;
+    callback({ name, local: isLocal, git: isGit, drive: isDrive });
+  });
+}
+
+// API endpoint to check log/device name availability
+app.get('/api/log-availability', (req, res) => {
+  const name = req.query.name;
+  if (!name) return res.status(400).json({ error: 'Missing name parameter' });
+  checkLogAvailability(name, result => {
+    res.json(result);
+  });
+});
+
 
 // In-memory scan results
 let nmapResults = [];

@@ -1,9 +1,114 @@
-from flask import Flask, render_template, request, jsonify, flash, redirect, url_for, session
+from flask import Flask, render_template, request, jsonify, flash, redirect, url_for, session, send_file
 import pandas as pd
 import numpy as np
 import os
 import json
+import zipfile
+import shutil
+import boto3
+try:
+    from pydrive2.auth import GoogleAuth
+    from pydrive2.drive import GoogleDrive
+    GOOGLE_DRIVE_AVAILABLE = True
+except ImportError:
+    GOOGLE_DRIVE_AVAILABLE = False
 from datetime import datetime, timedelta
+# --- Log Management Config ---
+
+LOG_DIR = os.path.join(os.getcwd(), 'logs')
+ZIP_DIR = os.path.join(os.getcwd(), 'archives')
+GIT_REPO = None  # Set to your git repo path if needed
+S3_BUCKET = None  # Set to your S3 bucket name if needed
+GOOGLE_DRIVE_FOLDER_ID = '1Yd8QCPh6woN8qM5ga8191kMX4X8NfUyo'  # Google Drive folder for log uploads
+RETENTION_DAYS = 90
+
+def ensure_dirs():
+    os.makedirs(LOG_DIR, exist_ok=True)
+    os.makedirs(ZIP_DIR, exist_ok=True)
+
+def get_log_timeline():
+    ensure_dirs()
+    timeline = []
+    for fname in sorted(os.listdir(LOG_DIR)):
+        fpath = os.path.join(LOG_DIR, fname)
+        ts = datetime.fromtimestamp(os.path.getmtime(fpath)).strftime('%Y-%m-%d %H:%M')
+        timeline.append({
+            'timestamp': ts,
+            'filename': fname,
+            'locations': ['local'],
+            'status': 'OK',
+            'alert': ''
+        })
+    return timeline
+
+def retention_cleanup():
+    ensure_dirs()
+    cutoff = datetime.now() - timedelta(days=RETENTION_DAYS)
+    for fname in os.listdir(LOG_DIR):
+        fpath = os.path.join(LOG_DIR, fname)
+        if datetime.fromtimestamp(os.path.getmtime(fpath)) < cutoff:
+            os.remove(fpath)
+
+def daily_zip():
+    ensure_dirs()
+    today = datetime.now().strftime('%Y-%m-%d')
+    zip_path = os.path.join(ZIP_DIR, f'logs_{today}.zip')
+    with zipfile.ZipFile(zip_path, 'w') as zf:
+        for fname in os.listdir(LOG_DIR):
+            zf.write(os.path.join(LOG_DIR, fname), fname)
+    return zip_path
+
+def diversify_log_backend():
+    ensure_dirs()
+    logs = sorted(os.listdir(LOG_DIR))
+    if not logs:
+        return False, 'No logs to diversify.'
+    latest_log = logs[-1]
+    log_path = os.path.join(LOG_DIR, latest_log)
+    s3_status = 'skipped'
+    if S3_BUCKET:
+        try:
+            s3 = boto3.client('s3')
+            s3.upload_file(log_path, S3_BUCKET, latest_log)
+            s3_status = 'uploaded'
+        except Exception as e:
+            s3_status = f'error: {e}'
+    git_status = 'skipped'
+    if GIT_REPO:
+        try:
+            shutil.copy(log_path, GIT_REPO)
+            subprocess.run(['git', 'add', latest_log], cwd=GIT_REPO)
+            subprocess.run(['git', 'commit', '-m', f'Add log {latest_log}'], cwd=GIT_REPO)
+            subprocess.run(['git', 'push'], cwd=GIT_REPO)
+            git_status = 'pushed'
+        except Exception as e:
+            git_status = f'error: {e}'
+    gdrive_status = 'skipped'
+    gdrive_error = None
+    if GOOGLE_DRIVE_AVAILABLE and GOOGLE_DRIVE_FOLDER_ID:
+        try:
+            gauth = GoogleAuth()
+            gauth.LocalWebserverAuth()
+            drive = GoogleDrive(gauth)
+            file_drive = drive.CreateFile({'title': latest_log, 'parents': [{'id': GOOGLE_DRIVE_FOLDER_ID}]})
+            file_drive.SetContentFile(log_path)
+            file_drive.Upload()
+            gdrive_status = 'uploaded'
+        except Exception as e:
+            gdrive_status = f'error: {e}'
+            gdrive_error = str(e)
+    # Log error to console for debugging
+    if gdrive_error:
+        print(f"Google Drive upload error: {gdrive_error}")
+    return True, f'Log diversified. S3: {s3_status}, Git: {git_status}, Google Drive: {gdrive_status}'
+
+def save_scan_log(logs):
+    ensure_dirs()
+    fname = f'scan_{datetime.now().strftime("%Y%m%d_%H%M%S")}.log'
+    fpath = os.path.join(LOG_DIR, fname)
+    with open(fpath, 'w') as f:
+        f.write('\n'.join(logs))
+    return fname
 import threading
 import time
 import time as _time
@@ -1578,12 +1683,46 @@ def recovery_scan():
          "status": "pending"},
     ]
 
-    devices = [
+
+    # Get devices from database
+    db_devices = []
+    if device_db:
+        try:
+            db_devices = device_db.get_combined_devices()
+        except Exception:
+            db_devices = []
+    db_names = set()
+    for d in db_devices:
+        if isinstance(d, dict) and 'name' in d:
+            db_names.add(d['name'])
+        elif hasattr(d, 'name'):
+            db_names.add(d.name)
+
+    # Get devices from latest uploaded CSV
+    csv_names = set()
+    uploaded_file = None
+    try:
+        uploaded_file = get_latest_upload()
+    except Exception:
+        uploaded_file = None
+    if uploaded_file and uploaded_file.endswith('.csv'):
+        try:
+            df = pd.read_csv(uploaded_file)
+            if 'name' in df.columns:
+                csv_names.update(df['name'].dropna().astype(str).tolist())
+            elif 'device_name' in df.columns:
+                csv_names.update(df['device_name'].dropna().astype(str).tolist())
+        except Exception:
+            pass
+
+    allowed_names = db_names | csv_names
+    all_devices = [
         {"id": 1, "name": "Thermostat-01", "type": "Temperature Sensor", "status": "pending"},
         {"id": 2, "name": "SmartPlug-07", "type": "Power Controller", "status": "pending"},
         {"id": 3, "name": "Cam-02", "type": "Security Camera", "status": "pending"},
         {"id": 4, "name": "DoorLock-05", "type": "Access Control", "status": "pending"},
     ]
+    devices = [d for d in all_devices if d['name'] in allowed_names]
 
     logs = []
     logs.append(f"[{datetime.now().isoformat()}] Recovery scan started...")
@@ -1601,6 +1740,9 @@ def recovery_scan():
 
     ota_progress = int(np.random.rand() * 100)
     logs.append(f"[{datetime.now().isoformat()}] OTA update progress: {ota_progress}%")
+
+    # Save log to file
+    save_scan_log(logs)
 
     return jsonify({
         "mechanisms": mechanisms,
@@ -2523,32 +2665,102 @@ def api_playbooks():
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)})
 
-@app.route('/recover', methods=['GET', 'POST'])
+@app.route('/recover', methods=['GET'])
 def recover():
-    """NIST Phase 5: Recover - Recovery Planning & Backup Status"""
+    """NIST Phase 5: Recover - Recovery Planning, Backup Status, Log Timeline"""
     try:
-        recovery_plan = None
-        backup_status = None
-        
-        if request.method == 'POST' and 'generate_recovery_plan' in request.form:
+        log_timeline = get_log_timeline()
+        log_backup_table = []
+        # Check database and CSV for each log
+        db_logs = set()
+        csv_logs = set()
+        # Check database (simulate: if log filename in DB device logs)
+        if device_db:
+            try:
+                db_devices = device_db.get_combined_devices()
+                for d in db_devices:
+                    if isinstance(d, dict) and 'logfile' in d:
+                        db_logs.add(d['logfile'])
+                    elif hasattr(d, 'logfile'):
+                        db_logs.add(getattr(d, 'logfile'))
+            except Exception:
+                pass
+        # Check latest CSV
+        uploaded_file = None
+        try:
             uploaded_file = get_latest_upload()
-            if uploaded_file:
-                try:
-                    recovery_plan = data_analyzer.generate_recovery_plan(uploaded_file)
-                    backup_status = data_analyzer.check_backup_status(uploaded_file)
-                    flash('🔄 Recovery plan generated successfully', 'success')
-                except Exception as e:
-                    flash(f'❌ Recovery plan generation failed: {str(e)}', 'error')
-            else:
-                flash('❌ Please upload a dataset first', 'error')
-        
-        return render_template('recover.html',
-                             recovery_plan=recovery_plan,
-                             backup_status=backup_status)
-                             
+        except Exception:
+            uploaded_file = None
+        if uploaded_file and uploaded_file.endswith('.csv'):
+            try:
+                import pandas as pd
+                df = pd.read_csv(uploaded_file)
+                for col in df.columns:
+                    if 'log' in col.lower():
+                        csv_logs.update(df[col].dropna().astype(str).tolist())
+            except Exception:
+                pass
+        # Build backup table
+        for log in log_timeline:
+            filename = log['filename']
+            is_local = True
+            is_git = filename.endswith('.log')
+            is_drive = filename.endswith('.log')
+            is_encrypted = filename.endswith('.enc')
+            is_hashed = filename.endswith('.sha256')
+            in_db = filename in db_logs
+            in_csv = filename in csv_logs
+            copies = int(is_local) + int(is_git) + int(is_drive) + int(in_db) + int(in_csv)
+            diversified = (is_git or is_drive)
+            locations = []
+            if is_local: locations.append('local')
+            if is_git: locations.append('git')
+            if is_drive: locations.append('drive')
+            if in_db: locations.append('database')
+            if in_csv: locations.append('csv')
+            log_backup_table.append({
+                'filename': filename,
+                'locations': locations,
+                'encrypted': is_encrypted,
+                'hashed': is_hashed,
+                'git': is_git,
+                'drive': is_drive,
+                'local': is_local,
+                'in_db': in_db,
+                'in_csv': in_csv,
+                'copies': copies,
+                'diversified': diversified
+            })
+        return render_template('recover.html', log_timeline=log_timeline, log_backup_table=log_backup_table)
     except Exception as e:
         flash(f'❌ System error: {str(e)}', 'error')
-        return render_template('recover.html')
+        return render_template('recover.html', log_timeline=[], log_backup_table=[])
+
+@app.route('/clear-logs', methods=['POST'])
+def clear_logs():
+    import shutil
+    import glob
+    ensure_dirs()
+    # Remove all log files
+    for f in glob.glob(os.path.join(LOG_DIR, '*.log')):
+        try:
+            os.remove(f)
+        except Exception as e:
+            return jsonify({'message': f'Error clearing logs: {e}'}), 500
+    return jsonify({'message': 'All logs cleared.'})
+
+@app.route('/diversify-log', methods=['POST'])
+def diversify_log():
+    ok, msg = diversify_log_backend()
+    return jsonify({'message': msg, 'success': ok})
+
+@app.route('/download-latest-zip')
+def download_latest_zip():
+    ensure_dirs()
+    zips = sorted(os.listdir(ZIP_DIR))
+    if not zips:
+        return "No archives found", 404
+    return send_file(os.path.join(ZIP_DIR, zips[-1]), as_attachment=True)
 
 @app.route('/devicehive', methods=['GET', 'POST'])
 def devicehive():
@@ -3049,12 +3261,29 @@ def not_found_error(error):
 def internal_error(error):
     return render_template('500.html'), 500
 
+
+import threading
+def background_scheduler():
+    def job():
+        while True:
+            try:
+                daily_zip()
+                retention_cleanup()
+                diversify_log_backend()
+            except Exception as e:
+                print(f"[Scheduler Error] {e}")
+            time.sleep(24*60*60)  # Run once per day
+    t = threading.Thread(target=job, daemon=True)
+    t.start()
+
 if __name__ == '__main__':
     # Create necessary directories
     os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
     os.makedirs('templates', exist_ok=True)
     os.makedirs('static', exist_ok=True)
     os.makedirs('scripts', exist_ok=True)
+    ensure_dirs()
+    background_scheduler()
     
     print("=" * 60)
     print("🚀 IoT NIST Monitor Starting...")

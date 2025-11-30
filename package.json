@@ -1,5 +1,7 @@
 {
   "dependencies": {
-    "express": "^5.1.0"
+    "express": "^5.1.0",
+    "googleapis": "^166.0.0",
+    "simple-git": "^3.30.0"
   }
 }
