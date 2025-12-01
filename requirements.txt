@@ -1,13 +1,45 @@
-Flask
-pandas
-numpy
-scikit-learn
-requests
-bleak
-python-nmap
-netifaces
-flask-cors
+# Flask and Web Framework
+Flask>=2.3.0
+Flask-CORS>=4.0.0
+Werkzeug>=2.3.0
+
+# Database
+Flask-SQLAlchemy>=3.0.0
+SQLAlchemy>=2.0.0
+
+# Data Processing and Analysis
+pandas>=2.0.0
+numpy>=1.24.0
+scikit-learn>=1.3.0
+
+# HTTP Requests
+requests>=2.31.0
+
+# AWS IoT
 awsiotsdk>=1.26.0
-requests>=2.25.1
-boto3>=1.26.0
-asyncio
+AWSIoTPythonSDK>=1.5.0
+boto3>=1.28.0
+botocore>=1.31.0
+
+# Network Scanning
+python-nmap>=0.7.1
+netifaces>=0.11.0
+
+# Bluetooth
+bleak>=0.21.0
+
+# Async Support
+asyncio-mqtt>=0.16.0
+
+# Security and Cryptography
+cryptography>=41.0.0
+
+# Data Validation
+jsonschema>=4.19.0
+
+# Utilities
+python-dateutil>=2.8.2
+pytz>=2023.3
+
+# Development Tools (optional but recommended)
+python-dotenv>=1.0.0

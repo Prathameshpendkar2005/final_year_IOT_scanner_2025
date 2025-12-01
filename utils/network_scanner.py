@@ -26,12 +26,12 @@ class NetworkScanner:
     
     def comprehensive_scan(self, network_range: str = "192.168.1.0/24") -> Dict[str, Any]:
         """
-        Perform comprehensive network scan with enhanced device identification
+        Perform optimized comprehensive network scan with parallel processing
         """
         self.is_scanning = True
         self.scan_progress = {
             'status': 'scanning',
-            'current_operation': f'Starting comprehensive scan of {network_range}',
+            'current_operation': f'Starting fast scan of {network_range}',
             'devices_found': 0,
             'current_device': None
         }
@@ -39,14 +39,21 @@ class NetworkScanner:
         discovered_devices = []
         
         try:
-            # Step 1: Passive fingerprinting
-            self.scan_progress['current_operation'] = 'Performing passive fingerprinting'
-            passive_devices = self.passive_scanner.scan()
-            discovered_devices.extend(passive_devices)
+            from concurrent.futures import ThreadPoolExecutor, as_completed
             
-            # Step 2: Active nmap scan
-            self.scan_progress['current_operation'] = 'Performing active network discovery'
-            active_devices = self._perform_nmap_scan(network_range)
+            # Parallel execution of passive and active scans
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                # Step 1 & 2: Run passive and active scans concurrently
+                self.scan_progress['current_operation'] = 'Performing parallel network discovery'
+                
+                passive_future = executor.submit(self.passive_scanner.scan)
+                active_future = executor.submit(self._perform_nmap_scan, network_range)
+                
+                # Wait for both to complete
+                passive_devices = passive_future.result(timeout=30)
+                active_devices = active_future.result(timeout=90)
+            
+            discovered_devices.extend(passive_devices)
             
             # Merge devices (prioritize passive data)
             for active_device in active_devices:
@@ -58,19 +65,24 @@ class NetworkScanner:
                     if existing_device.ip_address == "Unknown" and active_device.ip_address != "Unknown":
                         existing_device.ip_address = active_device.ip_address
             
-            # Step 3: Enhanced service discovery for each device
-            self.scan_progress['current_operation'] = 'Performing service discovery'
-            for i, device in enumerate(discovered_devices):
-                if device.ip_address and device.ip_address != "Unknown":
-                    self.scan_progress['current_device'] = f"{device.device_name} ({device.ip_address})"
-                    enhanced_device = self._enhance_device_discovery(device)
-                    discovered_devices[i] = enhanced_device
+            # Step 3 & 4: Parallel enhanced discovery and risk assessment
+            self.scan_progress['current_operation'] = 'Parallel service discovery and risk assessment'
             
-            # Step 4: Vulnerability assessment
-            self.scan_progress['current_operation'] = 'Assessing device vulnerabilities'
-            for i, device in enumerate(discovered_devices):
-                device_with_risk = self._assess_device_risk(device)
-                discovered_devices[i] = device_with_risk
+            with ThreadPoolExecutor(max_workers=10) as executor:
+                futures = {
+                    executor.submit(self._enhance_and_assess_device, device): i 
+                    for i, device in enumerate(discovered_devices) 
+                    if device.ip_address and device.ip_address != "Unknown"
+                }
+                
+                for future in as_completed(futures):
+                    try:
+                        idx = futures[future]
+                        enhanced_device = future.result(timeout=15)
+                        if enhanced_device:
+                            discovered_devices[idx] = enhanced_device
+                    except Exception as e:
+                        logger.error(f"Device enhancement failed: {e}")
             
             self.is_scanning = False
             self.scan_progress = {
@@ -93,45 +105,80 @@ class NetworkScanner:
             return {'error': f'Network scan failed: {str(e)}'}
     
     def _perform_nmap_scan(self, network_range: str) -> List[IoTDevice]:
-        """Perform detailed nmap scan with service detection"""
+        """Perform detailed nmap scan with service detection using multi-threading"""
         devices = []
         
         try:
-            # First: Host discovery
+            # First: Fast host discovery with aggressive timing
             result = subprocess.run(
-                ['nmap', '-sn', network_range],
+                ['nmap', '-sn', '-T4', '--min-parallelism', '100', network_range],
                 capture_output=True,
                 text=True,
-                timeout=300
+                timeout=60  # Reduced from 300s
             )
             
             if result.returncode == 0:
                 basic_devices = self._parse_nmap_output(result.stdout)
                 
-                # Enhanced scan for each discovered device
-                for basic_info in basic_devices:
-                    if basic_info['ip_address'] != "Unknown":
-                        enhanced_info = self._scan_device_services(basic_info['ip_address'])
-                        device = self._create_iot_device({**basic_info, **enhanced_info})
-                        devices.append(device)
+                # Multi-threaded enhanced scan for discovered devices
+                from concurrent.futures import ThreadPoolExecutor, as_completed
+                
+                with ThreadPoolExecutor(max_workers=10) as executor:
+                    # Submit all device scans concurrently
+                    future_to_device = {
+                        executor.submit(self._scan_and_create_device, basic_info): basic_info 
+                        for basic_info in basic_devices 
+                        if basic_info['ip_address'] != "Unknown"
+                    }
+                    
+                    # Collect results as they complete
+                    for future in as_completed(future_to_device):
+                        try:
+                            device = future.result(timeout=30)
+                            if device:
+                                devices.append(device)
+                        except Exception as e:
+                            logger.error(f"Device scan failed: {e}")
             
+        except subprocess.TimeoutExpired:
+            logger.warning(f"Nmap scan timed out for {network_range}")
         except Exception as e:
             logger.error(f"Nmap scan failed: {e}")
         
         return devices
     
+    def _scan_and_create_device(self, basic_info: Dict[str, Any]) -> Optional[IoTDevice]:
+        """Helper method to scan a single device and create IoTDevice object"""
+        try:
+            enhanced_info = self._scan_device_services(basic_info['ip_address'])
+            device = self._create_iot_device({**basic_info, **enhanced_info})
+            return device
+        except Exception as e:
+            logger.error(f"Failed to scan device {basic_info.get('ip_address')}: {e}")
+            return None
+    
+    def _enhance_and_assess_device(self, device: IoTDevice) -> Optional[IoTDevice]:
+        """Helper method to enhance device discovery and assess risk in parallel"""
+        try:
+            enhanced_device = self._enhance_device_discovery(device)
+            device_with_risk = self._assess_device_risk(enhanced_device)
+            return device_with_risk
+        except Exception as e:
+            logger.error(f"Failed to enhance device {device.ip_address}: {e}")
+            return device  # Return original device if enhancement fails
+    
     def _scan_device_services(self, ip_address: str) -> Dict[str, Any]:
-        """Perform service detection on a specific device"""
+        """Perform fast service detection on a specific device"""
         services = []
         open_ports = []
         
         try:
-            # Scan common IoT ports
+            # Fast scan with aggressive timing and reduced timeout
             result = subprocess.run(
-                ['nmap', '-sV', '-p', '80,443,1883,8883,5683,5684,8080,8443', ip_address],
+                ['nmap', '-sV', '-T4', '--version-intensity', '2', '-p', '80,443,1883,8883,5683,5684,8080,8443,22,23,21', ip_address],
                 capture_output=True,
                 text=True,
-                timeout=60
+                timeout=20  # Reduced from 60s
             )
             
             if result.returncode == 0:

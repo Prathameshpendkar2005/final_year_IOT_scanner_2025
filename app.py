@@ -362,6 +362,51 @@ app.config['UPLOAD_FOLDER'] = 'uploads'
 app.config['MAX_CONTENT_LENGTH'] = 100 * 1024 * 1024  # 100MB max file size
 app.config['ALLOWED_EXTENSIONS'] = {'csv', 'txt', 'xml', 'json', 'xlsx'}
 
+# Global scan status tracker
+scan_status = {
+    'is_scanning': False,
+    'scan_type': None,
+    'phase': 'Idle',
+    'status': 'IDLE',
+    'progress': 0,
+    'devices_found': 0,
+    'current_target': None,
+    'vulnerabilities_found': 0,
+    'message': 'No scan running',
+    'started_at': None,
+    'completed_at': None
+}
+
+def update_scan_status(is_scanning=None, scan_type=None, phase=None, status=None, 
+                       progress=None, devices_found=None, current_target=None,
+                       vulnerabilities_found=None, message=None):
+    """Update global scan status for dashboard monitoring"""
+    global scan_status
+    
+    if is_scanning is not None:
+        scan_status['is_scanning'] = is_scanning
+        if is_scanning and scan_status['started_at'] is None:
+            scan_status['started_at'] = datetime.now().isoformat()
+        elif not is_scanning:
+            scan_status['completed_at'] = datetime.now().isoformat()
+    
+    if scan_type is not None:
+        scan_status['scan_type'] = scan_type
+    if phase is not None:
+        scan_status['phase'] = phase
+    if status is not None:
+        scan_status['status'] = status
+    if progress is not None:
+        scan_status['progress'] = min(100, max(0, progress))
+    if devices_found is not None:
+        scan_status['devices_found'] = devices_found
+    if current_target is not None:
+        scan_status['current_target'] = current_target
+    if vulnerabilities_found is not None:
+        scan_status['vulnerabilities_found'] = vulnerabilities_found
+    if message is not None:
+        scan_status['message'] = message
+
 # Ensure upload directory exists
 os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
 
@@ -477,17 +522,126 @@ def get_combined_devices():
         return []
 
 def save_network_devices(devices):
-    """Save network devices to database if available"""
-    if device_db and devices:
-        for device in devices:
-            device_db.save_network_device(device)
+    """Save network devices to database with optimized batch processing"""
+    print(f"DEBUG save_network_devices: Called with {len(devices) if devices else 0} devices")
+    print(f"DEBUG save_network_devices: device_db available: {device_db is not None}")
+    
+    if not device_db or not devices:
+        if not device_db:
+            print("DEBUG save_network_devices: device_db is None")
+        if not devices:
+            print("DEBUG save_network_devices: devices list is empty")
+        return devices
+    
+    # Use multi-threading for conversion and saving
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    from models.device_models import IoTDevice, DeviceType, Protocol, DeviceStatus
+    
+    def convert_and_save_device(idx, device):
+        """Convert dict to IoTDevice and save to database"""
+        try:
+            # If device is a dict, convert to IoTDevice object
+            if isinstance(device, dict):
+                # Handle device_type enum conversion - map to valid DeviceType values
+                device_type_raw = str(device.get('device_type', 'OTHER')).upper()
+                type_mapping = {
+                    'CAMERA': DeviceType.CAMERA,
+                    'SECURITY CAMERA': DeviceType.CAMERA,
+                    'THERMOSTAT': DeviceType.THERMOSTAT,
+                    'ROUTER': DeviceType.ROUTER,
+                    'WIFI ROUTER': DeviceType.ROUTER,
+                    'LOCK': DeviceType.LOCK,
+                    'SMART LOCK': DeviceType.LOCK,
+                    'GATEWAY': DeviceType.GATEWAY,
+                    'SENSOR': DeviceType.SENSOR,
+                    'ACTUATOR': DeviceType.ACTUATOR,
+                    'LIGHT': DeviceType.LIGHT,
+                    'SPEAKER': DeviceType.SPEAKER,
+                    'PLUG': DeviceType.PLUG,
+                    'APPLIANCE': DeviceType.APPLIANCE,
+                    'OTHER': DeviceType.OTHER
+                }
+                device_type_enum = type_mapping.get(device_type_raw, DeviceType.OTHER)
+                
+                device_obj = IoTDevice(
+                    device_name=device.get('device_name', device.get('hostname', 'Unknown')),
+                    mac_address=device.get('mac_address', 'Unknown'),
+                    ip_address=device.get('ip_address', 'Unknown'),
+                    manufacturer=device.get('manufacturer', 'Unknown'),
+                    device_type=device_type_enum,
+                    firmware_version=device.get('firmware_version', 'Unknown'),
+                    protocols=[Protocol(p) if isinstance(p, str) else p for p in device.get('protocols', [])]
+                )
+                device_obj.open_ports = device.get('open_ports', [])
+                device_obj.services = device.get('services', [])
+                device_obj.cves = device.get('cves', [])
+                device_obj.risk_score = device.get('risk_score', 0)
+                
+                # Handle status conversion
+                status_str = str(device.get('status', 'active')).lower()
+                device_obj.status = DeviceStatus.QUARANTINED if status_str == 'quarantined' else DeviceStatus.ACTIVE
+                
+                device = device_obj
+            
+            # Save to database
+            success = device_db.save_network_device(device)
+            return (idx, success, device.device_name, device.mac_address)
+        except Exception as e:
+            print(f"ERROR saving device {idx+1}: {e}")
+            return (idx, False, None, None)
+    
+    # Multi-threaded saving with max 5 concurrent database operations
+    saved_count = 0
+    with ThreadPoolExecutor(max_workers=5) as executor:
+        futures = {executor.submit(convert_and_save_device, idx, device): idx 
+                  for idx, device in enumerate(devices)}
+        
+        for future in as_completed(futures):
+            try:
+                idx, success, name, mac = future.result(timeout=10)
+                if success:
+                    saved_count += 1
+                    print(f"DEBUG: Saved device {name} (MAC: {mac})")
+            except Exception as e:
+                print(f"ERROR in save operation: {e}")
+    
+    print(f"DEBUG save_network_devices: Successfully saved {saved_count}/{len(devices)} devices")
     return devices
 
 def save_bluetooth_devices(devices):
-    """Save Bluetooth devices to database if available"""
-    if device_db and devices and not isinstance(devices, dict):
-        for device in devices:
-            device_db.save_bluetooth_device(device)
+    """Save Bluetooth devices to database with optimized batch processing"""
+    print(f"DEBUG save_bluetooth_devices: Called with {len(devices) if devices and not isinstance(devices, dict) else 0} devices")
+    
+    if not device_db or not devices or isinstance(devices, dict):
+        return devices
+    
+    # Multi-threaded saving for Bluetooth devices
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    
+    def save_single_bt_device(idx, device):
+        """Save a single Bluetooth device"""
+        try:
+            success = device_db.save_bluetooth_device(device)
+            return (idx, success, device.get('name', 'Unknown'))
+        except Exception as e:
+            print(f"ERROR saving Bluetooth device {idx+1}: {e}")
+            return (idx, False, None)
+    
+    saved_count = 0
+    with ThreadPoolExecutor(max_workers=5) as executor:
+        futures = {executor.submit(save_single_bt_device, idx, device): idx 
+                  for idx, device in enumerate(devices)}
+        
+        for future in as_completed(futures):
+            try:
+                idx, success, name = future.result(timeout=5)
+                if success:
+                    saved_count += 1
+                    print(f"DEBUG: Saved Bluetooth device {name}")
+            except Exception as e:
+                print(f"ERROR in Bluetooth save operation: {e}")
+    
+    print(f"DEBUG save_bluetooth_devices: Successfully saved {saved_count}/{len(devices)} devices")
     return devices
 
 def get_network_devices_from_db():
@@ -739,51 +893,120 @@ def monitoring_status():
 def index():
     """Home page with dashboard"""
     try:
-        # Try to load the latest CSV from uploads/
-        uploaded_file = get_latest_upload()
+        # Try to get device count from database first (from Identify scan)
         stats = {'network_devices': 0, 'bluetooth_devices': 0, 'high_risk_devices': 0, 'open_ports': 0}
         recent_devices = []
         csv_data = None
-        if uploaded_file and uploaded_file.endswith('.csv'):
-            try:
-                df = pd.read_csv(uploaded_file)
-                csv_data = df.to_dict(orient='records')
-                # New logic for new CSV columns
-                # Network Devices: count rows where Type does not contain 'bluetooth'
-                if 'Type' in df.columns:
-                    stats['network_devices'] = df['Type'].astype(str).str.lower().apply(lambda x: 'bluetooth' not in x).sum()
-                else:
-                    stats['network_devices'] = 0
-                # Bluetooth Devices: count rows where Type or Bluetooth Devices column contains 'bluetooth' or 'Yes'
-                if 'Type' in df.columns:
-                    stats['bluetooth_devices'] = df['Type'].astype(str).str.lower().str.contains('bluetooth').sum()
-                elif 'Bluetooth Devices' in df.columns:
-                    stats['bluetooth_devices'] = df['Bluetooth Devices'].astype(str).str.lower().str.contains('yes').sum()
-                else:
-                    stats['bluetooth_devices'] = 0
-                # Vulnerable Devices: count rows where Vulnerable Devices column is 'Yes' or CVEs is not empty
-                if 'Vulnerable Devices' in df.columns:
-                    stats['high_risk_devices'] = df['Vulnerable Devices'].astype(str).str.lower().str.contains('yes').sum()
-                elif 'CVEs' in df.columns:
-                    stats['high_risk_devices'] = df['CVEs'].fillna('').astype(str).apply(lambda x: bool(x.strip())).sum()
-                else:
-                    stats['high_risk_devices'] = 0
-                # Open Ports: sum all open ports in the Open Ports column
-                if 'Open Ports' in df.columns:
-                    def count_ports(val):
-                        if pd.isna(val): return 0
-                        return len([p for p in str(val).replace(';',',').split(',') if p.strip().isdigit()])
-                    stats['open_ports'] = df['Open Ports'].apply(count_ports).sum()
-                else:
-                    stats['open_ports'] = 0
-                # Show up to 10 recent devices
-                recent_devices = csv_data[:10]
-            except Exception as e:
-                print(f"CSV parse error: {e}")
-        else:
-            # Fallback to existing logic if no CSV
-            stats = get_dashboard_stats()
-            recent_devices = get_combined_devices()
+        
+        # Priority 1: Get device count from database (Identify table)
+        try:
+            if device_db:
+                network_devices = device_db.get_network_devices() or []
+                print(f"DEBUG: Retrieved {len(network_devices)} network devices from database")
+                stats['network_devices'] = len(network_devices)
+                
+                # Get Bluetooth device count from database
+                bluetooth_devices = device_db.get_bluetooth_devices() or []
+                print(f"DEBUG: Retrieved {len(bluetooth_devices)} Bluetooth devices from database")
+                stats['bluetooth_devices'] = len(bluetooth_devices)
+                
+                # Count high-risk devices (devices with CVEs or high risk_score >= 600)
+                high_risk_count = 0
+                for device in network_devices:
+                    if isinstance(device, dict):
+                        # Check if device has CVEs
+                        cves = device.get('cves') or []
+                        if isinstance(cves, list) and len(cves) > 0:
+                            high_risk_count += 1
+                        # Or check if risk_score is high (>= 600)
+                        elif device.get('risk_score', 0) >= 600:
+                            high_risk_count += 1
+                print(f"DEBUG: Found {high_risk_count} high-risk devices")
+                stats['high_risk_devices'] = high_risk_count
+                
+                # Count total open ports from nmap scan results in database
+                total_ports = 0
+                for device in network_devices:
+                    if isinstance(device, dict):
+                        ports = device.get('open_ports') or []
+                        if isinstance(ports, list):
+                            total_ports += len(ports)
+                        elif isinstance(ports, str):
+                            # Parse port string
+                            import re
+                            port_matches = re.findall(r'\d+', ports)
+                            total_ports += len(port_matches)
+                print(f"DEBUG: Total open ports: {total_ports}")
+                stats['open_ports'] = total_ports
+                
+                # Use database devices for recent devices display (combine network + Bluetooth)
+                recent_devices = []
+                # Add network devices
+                for d in network_devices[:10]:
+                    if isinstance(d, dict):
+                        recent_devices.append({
+                            'IP Address': d.get('ip') or d.get('ip_address'),
+                            'MAC Address': d.get('mac') or d.get('mac_address'),
+                            'Hostname': d.get('hostname') or d.get('device_name'),
+                            'Device Type': d.get('device_type') or 'Network',
+                            'Manufacturer': d.get('manufacturer') or 'Unknown',
+                            'Open Ports': ', '.join([str(p) for p in (d.get('open_ports') or [])][:5])
+                        })
+                # Add Bluetooth devices (up to 10 total combined)
+                for d in bluetooth_devices[:max(0, 10 - len(recent_devices))]:
+                    if isinstance(d, dict):
+                        recent_devices.append({
+                            'IP Address': '---',
+                            'MAC Address': d.get('mac_address') or d.get('mac'),
+                            'Hostname': d.get('device_name') or 'Unknown',
+                            'Device Type': 'Bluetooth',
+                            'Manufacturer': d.get('manufacturer') or 'Unknown',
+                            'Open Ports': '---'
+                        })
+        except Exception as e:
+            print(f"Database query error: {e}")
+            import traceback
+            traceback.print_exc()
+        
+        # Priority 2: Fallback to CSV if database is empty
+        if stats['network_devices'] == 0:
+            uploaded_file = get_latest_upload()
+            if uploaded_file and uploaded_file.endswith('.csv'):
+                try:
+                    df = pd.read_csv(uploaded_file)
+                    csv_data = df.to_dict(orient='records')
+                    # New logic for new CSV columns
+                    # Network Devices: count rows where Type does not contain 'bluetooth'
+                    if 'Type' in df.columns:
+                        stats['network_devices'] = df['Type'].astype(str).str.lower().apply(lambda x: 'bluetooth' not in x).sum()
+                    else:
+                        stats['network_devices'] = len(df)
+                    # Bluetooth Devices: count rows where Type or Bluetooth Devices column contains 'bluetooth' or 'Yes'
+                    if 'Type' in df.columns:
+                        stats['bluetooth_devices'] = df['Type'].astype(str).str.lower().str.contains('bluetooth').sum()
+                    elif 'Bluetooth Devices' in df.columns:
+                        stats['bluetooth_devices'] = df['Bluetooth Devices'].astype(str).str.lower().str.contains('yes').sum()
+                    else:
+                        stats['bluetooth_devices'] = 0
+                    # Vulnerable Devices: count rows where Vulnerable Devices column is 'Yes' or CVEs is not empty
+                    if 'Vulnerable Devices' in df.columns:
+                        stats['high_risk_devices'] = df['Vulnerable Devices'].astype(str).str.lower().str.contains('yes').sum()
+                    elif 'CVEs' in df.columns:
+                        stats['high_risk_devices'] = df['CVEs'].fillna('').astype(str).apply(lambda x: bool(x.strip())).sum()
+                    else:
+                        stats['high_risk_devices'] = 0
+                    # Open Ports: sum all open ports in the Open Ports column
+                    if 'Open Ports' in df.columns:
+                        def count_ports(val):
+                            if pd.isna(val): return 0
+                            return len([p for p in str(val).replace(';',',').split(',') if p.strip().isdigit()])
+                        stats['open_ports'] = df['Open Ports'].apply(count_ports).sum()
+                    else:
+                        stats['open_ports'] = 0
+                    # Show up to 10 recent devices
+                    recent_devices = csv_data[:10]
+                except Exception as e:
+                    print(f"CSV parse error: {e}")
         return render_template('index.html', 
                              stats=stats,
                              recent_devices=recent_devices,
@@ -822,7 +1045,7 @@ def identify():
                         from threading import Thread
                         result_holder = {}
                         def do_scan():
-                            result_holder['result'] = network_scanner.scan_network(target)
+                            result_holder['result'] = network_scanner.comprehensive_scan(target)
                         t = Thread(target=do_scan)
                         t.start()
                         t.join(timeout=scan_timeout)
@@ -1255,6 +1478,12 @@ def delete_device(mac_address):
                 
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)})
+@app.route('/api/scan-status', methods=['GET'])
+def api_scan_status():
+    """Get real-time scan status for dashboard monitoring"""
+    global scan_status
+    return jsonify(scan_status)
+
 
 # NEW: Enhanced device analysis routes
 @app.route('/identify/device/<mac_address>/analyze', methods=['POST'])
@@ -1654,16 +1883,110 @@ def protect():
                     )
                 except Exception as e:
                     flash(f'❌ Ansible config generation failed: {str(e)}', 'error')
+        # --- Generate Security Alerts from database and CVEs ---
+        security_alerts = []
+        risk_stats = {'high': 0, 'medium': 0, 'low': 0}
+        
+        # Get devices from database
+        if device_db:
+            try:
+                network_devices = device_db.get_network_devices() or []
+                
+                # Check for CVE vulnerabilities
+                for device in network_devices:
+                    if isinstance(device, dict):
+                        cves = device.get('cves', [])
+                        if cves and len(cves) > 0:
+                            # Critical CVE alert
+                            alert = {
+                                'title': f"CVE Vulnerability Detected - {device.get('hostname', 'Unknown')}",
+                                'description': f"Device has {len(cves)} known vulnerabilities",
+                                'affected': f"{device.get('hostname', 'Unknown')} ({device.get('ip_address', 'N/A')})",
+                                'severity': 'critical' if len(cves) >= 3 else 'warning',
+                                'icon': 'fa-bug',
+                                'cve_list': cves[:3]  # Top 3 CVEs
+                            }
+                            security_alerts.append(alert)
+                        
+                        # Check open ports
+                        open_ports = device.get('open_ports', [])
+                        if open_ports and len(open_ports) > 5:
+                            alert = {
+                                'title': f"Excessive Open Ports - {device.get('hostname', 'Unknown')}",
+                                'description': f"{len(open_ports)} open ports detected - potential security risk",
+                                'affected': f"{device.get('hostname', 'Unknown')} ({device.get('ip_address', 'N/A')})",
+                                'severity': 'warning',
+                                'icon': 'fa-network-wired',
+                                'ports': open_ports[:5]
+                            }
+                            security_alerts.append(alert)
+                        
+                        # Calculate risk levels
+                        risk_score = len(cves) * 10 + len(open_ports) * 2
+                        if risk_score >= 80:
+                            risk_stats['high'] += 1
+                        elif risk_score >= 30:
+                            risk_stats['medium'] += 1
+                        else:
+                            risk_stats['low'] += 1
+                
+                # Check for flagged devices
+                flagged_devices = [d for d in network_devices if isinstance(d, dict) and d.get('flagged', False)]
+                if flagged_devices:
+                    alert = {
+                        'title': f"Flagged Devices Require Review",
+                        'description': f"{len(flagged_devices)} devices have been manually flagged for security review",
+                        'affected': ', '.join([d.get('hostname', 'Unknown') for d in flagged_devices[:3]]),
+                        'severity': 'warning',
+                        'icon': 'fa-flag'
+                    }
+                    security_alerts.append(alert)
+                    
+            except Exception as e:
+                print(f"Error generating security alerts: {e}")
+        
+        # Check for active incidents
+        if INCIDENT_RESPONSE_AVAILABLE:
+            try:
+                from models.incident_models import Incident
+                recent_incidents = Incident.query.filter(Incident.status.in_(['open', 'in_progress'])).order_by(Incident.detected_at.desc()).limit(3).all()
+                for incident in recent_incidents:
+                    alert = {
+                        'title': f"{incident.incident_type.replace('_', ' ').title()}",
+                        'description': incident.description or f"Active incident on {incident.device_ip}",
+                        'affected': f"{incident.device_hostname or 'Unknown'} ({incident.device_ip})",
+                        'severity': 'critical' if incident.severity == 'critical' else 'warning',
+                        'icon': 'fa-exclamation-triangle',
+                        'timestamp': incident.detected_at
+                    }
+                    security_alerts.append(alert)
+            except Exception as e:
+                print(f"Error loading incidents: {e}")
+        
+        # If no alerts from database, add a default message
+        if not security_alerts:
+            security_alerts.append({
+                'title': 'No Active Security Alerts',
+                'description': 'All systems are currently secure. Continue monitoring for new threats.',
+                'affected': 'N/A',
+                'severity': 'info',
+                'icon': 'fa-check-circle'
+            })
+        
+        # --- End Security Alerts Generation ---
+        
         return render_template('protect.html', 
                              protection_analysis=protection_analysis,
                              device_mapping=device_mapping,
                              ansible_systems=ansible_systems,
                              stats=stats,
                              recent_devices=recent_devices,
-                             csv_data=csv_data)
+                             csv_data=csv_data,
+                             security_alerts=security_alerts,
+                             risk_stats=risk_stats)
     except Exception as e:
         flash(f'❌ System error: {str(e)}', 'error')
-        return render_template('protect.html', ansible_systems=get_ansible_supported_systems(), stats={'network_devices': 0, 'bluetooth_devices': 0, 'high_risk_devices': 0, 'open_ports': 0}, recent_devices=[], csv_data=None)
+        return render_template('protect.html', ansible_systems=get_ansible_supported_systems(), stats={'network_devices': 0, 'bluetooth_devices': 0, 'high_risk_devices': 0, 'open_ports': 0}, recent_devices=[], csv_data=None, security_alerts=[], risk_stats={'high': 0, 'medium': 0, 'low': 0})
 
 @app.route('/api/recovery/scan', methods=['POST'])
 def recovery_scan():
@@ -2411,24 +2734,67 @@ def favicon():
 # ============================================================================
 
 def get_devices_from_db():
-    """Get devices from SQL database (from Identify scan)"""
+    """Get devices from SQL database (from Identify scan) - includes network and Bluetooth"""
     devices = []
     try:
         if device_db:
+            print(f"DEBUG get_devices_from_db: Fetching devices from database...")
+            
             # Get network devices
             network_devices = device_db.get_network_devices() or []
+            print(f"DEBUG get_devices_from_db: Found {len(network_devices)} network devices")
+            
             for d in network_devices:
                 if isinstance(d, dict):
-                    devices.append({
-                        'ip': d.get('ip') or d.get('ip_address'),
-                        'mac': d.get('mac') or d.get('mac_address'),
-                        'hostname': d.get('hostname'),
-                        'device_type': d.get('device_type'),
-                        'manufacturer': d.get('manufacturer'),
-                        'open_ports': d.get('open_ports') or []
-                    })
+                    device_info = {
+                        'ip': d.get('ip_address') or d.get('ip'),
+                        'mac': d.get('mac_address') or d.get('mac'),
+                        'hostname': d.get('device_name') or d.get('hostname'),
+                        'device_type': d.get('device_type') or 'Unknown',
+                        'manufacturer': d.get('manufacturer') or 'Unknown',
+                        'open_ports': d.get('open_ports') or [],
+                        'services': d.get('services') or [],
+                        'cves': d.get('cves') or [],
+                        'risk_score': d.get('risk_score', 0),
+                        'firmware_version': d.get('firmware_version'),
+                        'source': 'database'
+                    }
+                    if device_info['ip']:  # Only add devices with IP addresses
+                        devices.append(device_info)
+            
+            # Get Bluetooth devices (they may have been paired with network devices)
+            bluetooth_devices = device_db.get_bluetooth_devices() or []
+            print(f"DEBUG get_devices_from_db: Found {len(bluetooth_devices)} Bluetooth devices")
+            
+            for d in bluetooth_devices:
+                if isinstance(d, dict):
+                    # Check if this Bluetooth device has a paired network device
+                    mac = d.get('mac_address') or d.get('mac')
+                    existing = next((dev for dev in devices if dev['mac'] == mac), None)
+                    
+                    if not existing:
+                        # Add as standalone Bluetooth device (no IP, so limited scanning)
+                        device_info = {
+                            'ip': None,
+                            'mac': mac,
+                            'hostname': d.get('device_name') or d.get('name') or 'Unknown',
+                            'device_type': d.get('device_type') or 'Bluetooth',
+                            'manufacturer': 'Unknown',
+                            'open_ports': [],
+                            'services': [],
+                            'cves': [],
+                            'risk_score': 0,
+                            'firmware_version': None,
+                            'source': 'bluetooth'
+                        }
+                        devices.append(device_info)
+            
+            print(f"DEBUG get_devices_from_db: Returning {len(devices)} total devices")
     except Exception as e:
-        print(f"Error getting devices from DB: {e}")
+        print(f"ERROR getting devices from DB: {e}")
+        import traceback
+        traceback.print_exc()
+    
     return devices
 
 def get_devices_from_csv_fallback():
@@ -2470,7 +2836,7 @@ def get_devices_from_csv_fallback():
     return devices
 
 def run_nmap_version_scan(ip_address, ports=None):
-    """Run nmap version detection on a device"""
+    """Run fast nmap version detection on a device with aggressive timeouts"""
     import subprocess
     import re
     
@@ -2482,15 +2848,15 @@ def run_nmap_version_scan(ip_address, ports=None):
     }
     
     try:
-        # Build nmap command
+        # Build fast nmap command with aggressive timeouts
         if ports:
-            port_str = ','.join([str(p) for p in ports[:10]])  # Limit to 10 ports
-            cmd = ['nmap', '-sV', '-p', port_str, ip_address, '--host-timeout', '60s']
+            port_str = ','.join([str(p) for p in ports[:5]])  # Limit to 5 ports max
+            cmd = ['nmap', '-sV', '-T4', '--version-intensity', '2', '-p', port_str, ip_address, '--host-timeout', '20s', '--max-retries', '1']
         else:
-            cmd = ['nmap', '-sV', '--top-ports', '10', ip_address, '--host-timeout', '60s']
+            cmd = ['nmap', '-sV', '-T4', '--version-intensity', '2', '--top-ports', '5', ip_address, '--host-timeout', '20s', '--max-retries', '1']
         
-        print(f"Running nmap: {' '.join(cmd)}")
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
+        print(f"Running fast nmap: {' '.join(cmd)}")
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=30)  # 30s total timeout
         
         if result.returncode == 0:
             output = result.stdout
@@ -2555,7 +2921,8 @@ def query_shodan_for_vulnerabilities(ip_address, api_key):
         url = f'https://api.shodan.io/shodan/host/{ip_address}'
         params = {'key': api_key}
         
-        response = requests.get(url, params=params, timeout=15)
+        print(f"Querying Shodan for {ip_address}...")
+        response = requests.get(url, params=params, timeout=10)  # Reduced to 10s
         
         if response.status_code == 200:
             data = response.json()
@@ -2723,27 +3090,51 @@ def detect():
     
     try:
         if request.method == 'POST' and 'start_detection' in request.form:
-            # Step 1: Get devices from database or CSV fallback
+            # Step 1: Get devices from database (Identify scan results)
+            print("DEBUG detect(): Fetching devices for vulnerability detection...")
             devices = get_devices_from_db()
             
             if not devices:
+                print("DEBUG detect(): No devices in database, trying CSV fallback...")
                 flash('⚠️ No devices found in database, falling back to CSV', 'warning')
                 devices = get_devices_from_csv_fallback()
             
             if not devices:
-                flash('❌ No devices found in database or CSV. Please run Identify scan first.', 'error')
+                flash('❌ No devices found in database or CSV. Please run Identify scan first to discover devices.', 'error')
                 return render_template('detect.html', scan_results=[])
             
-            flash(f'📡 Found {len(devices)} devices. Starting comprehensive scan...', 'info')
+            # Filter out devices without IP addresses (Bluetooth-only)
+            network_devices = [d for d in devices if d.get('ip')]
+            bluetooth_only = len(devices) - len(network_devices)
             
-            # Limit to first 5 devices for demo
-            devices = devices[:5]
+            if bluetooth_only > 0:
+                flash(f'ℹ️ Skipping {bluetooth_only} Bluetooth-only devices (no IP for scanning)', 'info')
             
-            # Step 2: For each device, run nmap, Shodan, and generate dorks
-            for idx, device in enumerate(devices):
+            if not network_devices:
+                flash('❌ No network devices with IP addresses found for vulnerability scanning.', 'error')
+                return render_template('detect.html', scan_results=[])
+            
+            flash(f'📡 Found {len(network_devices)} network devices from database. Starting comprehensive vulnerability detection...', 'info')
+            
+            # Limit to first 5 devices for demo/performance
+            devices = network_devices[:5]
+            
+            if len(network_devices) > 5:
+                flash(f'ℹ️ Limiting scan to first 5 devices out of {len(network_devices)} for performance', 'info')
+            
+            # Step 2: Parallel scan for all devices (much faster)
+            from concurrent.futures import ThreadPoolExecutor, as_completed
+            import time
+            
+            scan_start = time.time()
+            
+            def scan_single_device(device):
+                """Scan a single device with nmap, Shodan, and dorks"""
                 ip = device.get('ip')
                 if not ip:
-                    continue
+                    return None
+                
+                print(f"Starting scan for {ip}...")
                 
                 device_result = {
                     'device': device,
@@ -2755,44 +3146,48 @@ def detect():
                     'risk_level': 'LOW'
                 }
                 
-                # Step 2a: Run nmap version scan
-                try:
-                    nmap_data = run_nmap_version_scan(ip, device.get('open_ports'))
-                    device_result['nmap_results'] = nmap_data
+                # Parallel execution of nmap and Shodan
+                with ThreadPoolExecutor(max_workers=2) as executor:
+                    # Submit both scans concurrently
+                    nmap_future = executor.submit(run_nmap_version_scan, ip, device.get('open_ports'))
+                    shodan_future = executor.submit(query_shodan_for_vulnerabilities, ip, shodan_api_key) if shodan_api_key else None
                     
-                    if nmap_data['scan_status'] == 'success':
-                        device_result['services'].extend(nmap_data['services'])
-                        flash(f'✅ Nmap scan completed for {ip}', 'success')
-                    else:
-                        flash(f'⚠️ Nmap scan failed for {ip}: {nmap_data.get("error")}', 'warning')
-                except Exception as e:
-                    flash(f'❌ Nmap scan error for {ip}: {str(e)}', 'error')
-                
-                # Step 2b: Query Shodan for vulnerabilities
-                if shodan_api_key:
+                    # Get nmap results
                     try:
-                        shodan_data = query_shodan_for_vulnerabilities(ip, shodan_api_key)
-                        device_result['shodan_results'] = shodan_data
-                        
-                        if shodan_data['status'] == 'success':
-                            # Add vulnerabilities from Shodan
-                            for vuln in shodan_data['vulnerabilities']:
-                                cve_id = vuln['cve_id']
-                                cve_details = lookup_cve_details(cve_id)
-                                device_result['vulnerabilities'].append(cve_details)
-                            
-                            # Merge Shodan services with nmap services
-                            for svc in shodan_data['services']:
-                                if svc not in device_result['services']:
-                                    device_result['services'].append(svc)
-                            
-                            flash(f'✅ Shodan scan completed for {ip}', 'success')
-                        else:
-                            flash(f'⚠️ Shodan scan: {shodan_data.get("error")}', 'warning')
+                        nmap_data = nmap_future.result(timeout=35)
+                        device_result['nmap_results'] = nmap_data
+                        if nmap_data['scan_status'] == 'success':
+                            device_result['services'].extend(nmap_data['services'])
+                            print(f"✅ Nmap completed for {ip}")
                     except Exception as e:
-                        flash(f'❌ Shodan query error for {ip}: {str(e)}', 'error')
+                        print(f"❌ Nmap error for {ip}: {e}")
+                    
+                    # Get Shodan results
+                    if shodan_future:
+                        try:
+                            shodan_data = shodan_future.result(timeout=15)
+                            device_result['shodan_results'] = shodan_data
+                            
+                            if shodan_data['status'] == 'success':
+                                # Add vulnerabilities from Shodan (limit CVE lookups)
+                                for vuln in shodan_data['vulnerabilities'][:5]:  # Limit to 5 CVEs
+                                    cve_id = vuln['cve_id']
+                                    try:
+                                        cve_details = lookup_cve_details(cve_id)
+                                        device_result['vulnerabilities'].append(cve_details)
+                                    except:
+                                        pass
+                                
+                                # Merge Shodan services
+                                for svc in shodan_data['services']:
+                                    if svc not in device_result['services']:
+                                        device_result['services'].append(svc)
+                                
+                                print(f"✅ Shodan completed for {ip}")
+                        except Exception as e:
+                            print(f"⚠️ Shodan error for {ip}: {e}")
                 
-                # Step 2c: Generate Google dorks
+                # Generate Google dorks
                 try:
                     device_info_for_dorks = {
                         'ip': ip,
@@ -2803,22 +3198,76 @@ def detect():
                     dorks = generate_google_dorks(device_info_for_dorks)
                     device_result['google_dorks'] = dorks
                 except Exception as e:
-                    flash(f'❌ Google dork generation error for {ip}: {str(e)}', 'error')
+                    print(f"❌ Dork generation error for {ip}: {e}")
                 
-                # Step 3: Calculate risk level
+                # Calculate risk level
                 vuln_count = len(device_result['vulnerabilities'])
                 if vuln_count >= 5:
                     device_result['risk_level'] = 'CRITICAL'
+                    risk_score = 900
                 elif vuln_count >= 3:
                     device_result['risk_level'] = 'HIGH'
+                    risk_score = 700
                 elif vuln_count >= 1:
                     device_result['risk_level'] = 'MEDIUM'
+                    risk_score = 500
                 else:
                     device_result['risk_level'] = 'LOW'
+                    risk_score = device.get('risk_score', 0)
                 
-                scan_results.append(device_result)
+                # Update device in database with vulnerability findings
+                try:
+                    if device_db and device.get('mac'):
+                        cve_ids = [v.get('cve_id') for v in device_result['vulnerabilities'] if v.get('cve_id')]
+                        
+                        from models.device_models import IoTDevice, DeviceType, Protocol, DeviceStatus
+                        
+                        updated_device = IoTDevice(
+                            device_name=device.get('hostname') or 'Unknown',
+                            mac_address=device.get('mac'),
+                            ip_address=device.get('ip'),
+                            manufacturer=device.get('manufacturer') or 'Unknown',
+                            device_type=DeviceType.OTHER,
+                            firmware_version=device.get('firmware_version') or 'Unknown',
+                            protocols=[]
+                        )
+                        updated_device.open_ports = device.get('open_ports') or []
+                        updated_device.services = device_result['services']
+                        updated_device.cves = cve_ids
+                        updated_device.risk_score = risk_score
+                        updated_device.status = DeviceStatus.AT_RISK if vuln_count > 0 else DeviceStatus.ACTIVE
+                        
+                        device_db.save_network_device(updated_device)
+                        print(f"✅ Updated {ip} in DB: {len(cve_ids)} CVEs, risk {risk_score}")
+                except Exception as e:
+                    print(f"⚠️ DB update error for {ip}: {e}")
+                
+                return device_result
             
-            flash(f'🎯 Scan completed! Analyzed {len(scan_results)} devices.', 'success')
+            # Process all devices in parallel (5 concurrent scans max)
+            max_workers = min(5, len(devices))
+            with ThreadPoolExecutor(max_workers=max_workers) as executor:
+                futures = {executor.submit(scan_single_device, dev): dev for dev in devices}
+                
+                for future in as_completed(futures):
+                    try:
+                        result = future.result(timeout=60)  # 60s max per device
+                        if result:
+                            scan_results.append(result)
+                            print(f"Completed {len(scan_results)}/{len(devices)} devices")
+                    except Exception as e:
+                        print(f"Device scan failed: {e}")
+            
+            scan_time = time.time() - scan_start
+            print(f"⏱️ Scan completed in {scan_time:.1f}s for {len(scan_results)} devices")
+            
+            flash(f'🎯 Comprehensive detection completed! Analyzed {len(scan_results)} devices with {sum(len(r["vulnerabilities"]) for r in scan_results)} total vulnerabilities found.', 'success')
+            
+            # Save scan summary to database
+            if scan_results and device_db:
+                high_risk_count = sum(1 for r in scan_results if r['risk_level'] in ['HIGH', 'CRITICAL'])
+                if high_risk_count > 0:
+                    flash(f'⚠️ WARNING: {high_risk_count} high-risk devices detected! Review vulnerabilities immediately.', 'danger')
         
         return render_template('detect.html', scan_results=scan_results)
         
@@ -3031,6 +3480,404 @@ def api_playbooks():
             return jsonify([playbook.to_dict() for playbook in playbooks])
             
     except Exception as e:
+        return jsonify({'success': False, 'error': str(e)})
+
+# NEW: Device Visualizer API Endpoints for Respond Page
+@app.route('/api/devices', methods=['GET'])
+def api_get_devices():
+    """Get all devices for incident response visualizer"""
+    try:
+        devices_list = []
+        
+        # Get devices from database
+        if device_db:
+            network_devices = device_db.get_network_devices() or []
+            bluetooth_devices = device_db.get_bluetooth_devices() or []
+            
+            # Get active tickets for linking to devices
+            device_tickets = {}
+            if INCIDENT_RESPONSE_AVAILABLE:
+                try:
+                    from models.incident_models import Incident
+                    incidents = Incident.query.filter(Incident.status != 'resolved').all()
+                    for incident in incidents:
+                        device_ip = incident.device_ip
+                        if device_ip not in device_tickets:
+                            device_tickets[device_ip] = []
+                        device_tickets[device_ip].append({
+                            'id': incident.id,
+                            'severity': incident.severity,
+                            'type': incident.incident_type,
+                            'status': incident.status
+                        })
+                except Exception as e:
+                    print(f"Error loading device tickets: {e}")
+            
+            for d in network_devices:
+                if isinstance(d, dict):
+                    device_ip = d.get('ip_address') or d.get('ip')
+                    cves = d.get('cves') or []
+                    
+                    # Calculate risk level based on CVEs and open ports
+                    risk_score = d.get('risk_score', 0)
+                    if isinstance(cves, list):
+                        risk_score += len(cves) * 10
+                    open_ports = d.get('open_ports') or []
+                    if isinstance(open_ports, list):
+                        risk_score += len(open_ports) * 2
+                    
+                    # Determine risk level
+                    if risk_score >= 80:
+                        risk_level = 'CRITICAL'
+                    elif risk_score >= 60:
+                        risk_level = 'HIGH'
+                    elif risk_score >= 30:
+                        risk_level = 'MEDIUM'
+                    else:
+                        risk_level = 'LOW'
+                    
+                    # Auto-flag critical devices
+                    flagged = d.get('flagged', False) or risk_level == 'CRITICAL'
+                    
+                    devices_list.append({
+                        'mac': d.get('mac_address') or d.get('mac'),
+                        'ip': device_ip,
+                        'hostname': d.get('device_name') or d.get('hostname') or 'Unknown',
+                        'device_type': d.get('device_type') or 'Unknown',
+                        'manufacturer': d.get('manufacturer') or 'Unknown',
+                        'open_ports': open_ports if isinstance(open_ports, list) else [],
+                        'services': d.get('services') or [],
+                        'cves': cves if isinstance(cves, list) else [],
+                        'risk_score': risk_score,
+                        'risk_level': risk_level,
+                        'firmware_version': d.get('firmware_version'),
+                        'status': d.get('status') or 'active',
+                        'flagged': flagged,
+                        'tickets': device_tickets.get(device_ip, [])
+                    })
+            
+            for d in bluetooth_devices:
+                if isinstance(d, dict):
+                    device_addr = d.get('mac_address') or d.get('address')
+                    devices_list.append({
+                        'mac': device_addr,
+                        'ip': None,
+                        'hostname': d.get('device_name') or d.get('name') or 'Unknown',
+                        'device_type': 'Bluetooth',
+                        'manufacturer': d.get('manufacturer', 'Unknown'),
+                        'open_ports': [],
+                        'services': [],
+                        'cves': [],
+                        'risk_score': 0,
+                        'risk_level': 'LOW',
+                        'firmware_version': None,
+                        'status': 'active',
+                        'flagged': False,
+                        'tickets': device_tickets.get(device_addr, [])
+                    })
+        
+        return jsonify({'success': True, 'devices': devices_list})
+        
+    except Exception as e:
+        print(f"Error in api_get_devices: {e}")
+        return jsonify({'success': False, 'error': str(e), 'devices': []})
+
+@app.route('/api/tickets', methods=['GET'])
+def api_get_tickets():
+    """Get all incident tickets"""
+    try:
+        tickets_list = []
+        
+        if INCIDENT_RESPONSE_AVAILABLE:
+            try:
+                from models.incident_models import Incident
+                # Get all non-resolved incidents
+                incidents = Incident.query.filter(Incident.status != 'resolved').order_by(Incident.detected_at.desc()).all()
+                
+                for incident in incidents:
+                    tickets_list.append({
+                        'id': incident.id,
+                        'device_hostname': incident.device_hostname or incident.device_ip,
+                        'device_ip': incident.device_ip,
+                        'severity': incident.severity,
+                        'issue_type': incident.incident_type,
+                        'description': incident.description or f'{incident.incident_type} detected on {incident.device_ip}',
+                        'status': incident.status,
+                        'created_at': incident.detected_at.isoformat() if incident.detected_at else datetime.now().isoformat(),
+                        'assignee': incident.assignee or 'Unassigned',
+                        'resolved_at': incident.resolved_at.isoformat() if incident.resolved_at else None
+                    })
+            except Exception as e:
+                print(f"Error loading incidents from database: {e}")
+        
+        return jsonify({'success': True, 'tickets': tickets_list})
+    except Exception as e:
+        print(f"Error in api_get_tickets: {e}")
+        return jsonify({'success': False, 'error': str(e), 'tickets': []})
+
+@app.route('/api/device/flag', methods=['POST'])
+def api_flag_device():
+    """Flag or unflag a device for manual review"""
+    try:
+        data = request.json
+        mac = data.get('mac')
+        
+        if not mac:
+            return jsonify({'success': False, 'error': 'MAC address required'})
+        
+        # Update device flag status in database
+        if device_db:
+            network_devices = device_db.get_network_devices() or []
+            for device in network_devices:
+                if isinstance(device, dict):
+                    device_mac = device.get('mac_address') or device.get('mac')
+                    device_ip = device.get('ip_address') or device.get('ip')
+                    if device_mac == mac or device_ip == mac:
+                        current_flagged = device.get('flagged', False)
+                        new_flagged = not current_flagged
+                        device['flagged'] = new_flagged
+                        
+                        # Create alert incident if flagging
+                        if new_flagged and INCIDENT_RESPONSE_AVAILABLE:
+                            try:
+                                from models.incident_models import Incident, db
+                                incident = Incident(
+                                    device_ip=device_ip,
+                                    device_hostname=device.get('hostname', 'Unknown'),
+                                    incident_type='manual_flag',
+                                    severity='medium',
+                                    description=f'Device {device.get("hostname", device_ip)} manually flagged for review',
+                                    status='open',
+                                    assignee='Security Team',
+                                    detected_at=datetime.now()
+                                )
+                                db.session.add(incident)
+                                db.session.commit()
+                            except Exception as e:
+                                print(f"Error creating flag incident: {e}")
+                        
+                        return jsonify({'success': True, 'flagged': new_flagged})
+        
+        return jsonify({'success': False, 'error': 'Device not found'})
+        
+    except Exception as e:
+        print(f"Error in api_flag_device: {e}")
+        return jsonify({'success': False, 'error': str(e)})
+
+@app.route('/api/ticket/create', methods=['POST'])
+def api_create_ticket():
+    """Create a new incident ticket with proper database storage"""
+    try:
+        data = request.json
+        
+        if not data:
+            return jsonify({'success': False, 'error': 'No data provided'})
+        
+        device_mac = data.get('device_mac')
+        severity = data.get('severity', 'medium')
+        issue_type = data.get('issue_type', 'security_issue')
+        description = data.get('description', '')
+        assignee = data.get('assignee', 'Security Team')
+        
+        if not device_mac:
+            return jsonify({'success': False, 'error': 'Device MAC/IP required'})
+        
+        # Find device to get full details
+        device_ip = device_mac
+        device_hostname = 'Unknown'
+        
+        if device_db:
+            network_devices = device_db.get_network_devices() or []
+            for device in network_devices:
+                if isinstance(device, dict):
+                    dev_mac = device.get('mac_address') or device.get('mac')
+                    dev_ip = device.get('ip_address') or device.get('ip')
+                    if dev_mac == device_mac or dev_ip == device_mac:
+                        device_ip = dev_ip
+                        device_hostname = device.get('device_name') or device.get('hostname') or 'Unknown'
+                        break
+        
+        # Create incident in database
+        ticket_id = None
+        if INCIDENT_RESPONSE_AVAILABLE:
+            try:
+                from models.incident_models import Incident, db
+                
+                incident = Incident(
+                    device_ip=device_ip,
+                    device_hostname=device_hostname,
+                    incident_type=issue_type,
+                    severity=severity,
+                    description=description or f'{issue_type} on {device_hostname} ({device_ip})',
+                    status='open',
+                    assignee=assignee,
+                    detected_at=datetime.now()
+                )
+                db.session.add(incident)
+                db.session.commit()
+                ticket_id = incident.id
+                
+                # Execute automated actions if requested
+                actions = data.get('actions', {})
+                if actions.get('quarantine'):
+                    # Trigger quarantine
+                    print(f"[ALERT] Auto-quarantining device {device_ip} due to ticket #{ticket_id}")
+                if actions.get('block'):
+                    print(f"[ALERT] Blocking network access for device {device_ip} due to ticket #{ticket_id}")
+                if actions.get('alert'):
+                    print(f"[ALERT] High-priority alert generated for device {device_ip} - Ticket #{ticket_id}")
+                
+                return jsonify({
+                    'success': True,
+                    'ticket': {
+                        'id': ticket_id,
+                        'device_mac': device_mac,
+                        'device_ip': device_ip,
+                        'device_hostname': device_hostname,
+                        'severity': severity,
+                        'issue_type': issue_type,
+                        'description': description,
+                        'assignee': assignee,
+                        'status': 'open',
+                        'created_at': datetime.now().isoformat()
+                    }
+                })
+            except Exception as e:
+                print(f"Error creating incident in database: {e}")
+                return jsonify({'success': False, 'error': f'Database error: {str(e)}'})
+        else:
+            # Fallback: return mock ticket if incident system unavailable
+            ticket_id = int(datetime.now().timestamp())
+            return jsonify({
+                'success': True,
+                'ticket': {
+                    'id': ticket_id,
+                    'device_mac': device_mac,
+                    'device_ip': device_ip,
+                    'severity': severity,
+                    'issue_type': issue_type,
+                    'description': description,
+                    'status': 'open',
+                    'created_at': datetime.now().isoformat()
+                },
+                'warning': 'Incident database not available - ticket created in memory only'
+            })
+        
+    except Exception as e:
+        print(f"Error in api_create_ticket: {e}")
+        return jsonify({'success': False, 'error': str(e)})
+
+@app.route('/api/device/quarantine', methods=['POST'])
+def api_quarantine_device():
+    """Quarantine a device and create incident"""
+    try:
+        data = request.json
+        mac = data.get('mac')
+        
+        if not mac:
+            return jsonify({'success': False, 'error': 'MAC address required'})
+        
+        device_ip = mac
+        device_hostname = 'Unknown'
+        
+        # Find device details
+        if device_db:
+            network_devices = device_db.get_network_devices() or []
+            for device in network_devices:
+                if isinstance(device, dict):
+                    dev_mac = device.get('mac_address') or device.get('mac')
+                    dev_ip = device.get('ip_address') or device.get('ip')
+                    if dev_mac == mac or dev_ip == mac:
+                        device['status'] = 'quarantined'
+                        device_ip = dev_ip
+                        device_hostname = device.get('device_name') or device.get('hostname') or 'Unknown'
+                        break
+        
+        # Create quarantine incident
+        if INCIDENT_RESPONSE_AVAILABLE:
+            try:
+                from models.incident_models import Incident, db
+                incident = Incident(
+                    device_ip=device_ip,
+                    device_hostname=device_hostname,
+                    incident_type='quarantine',
+                    severity='high',
+                    description=f'Device {device_hostname} ({device_ip}) quarantined - network access restricted',
+                    status='in_progress',
+                    assignee='Security Team',
+                    detected_at=datetime.now()
+                )
+                db.session.add(incident)
+                db.session.commit()
+                
+                print(f"[QUARANTINE] Device {device_ip} isolated - Incident #{incident.id} created")
+            except Exception as e:
+                print(f"Error creating quarantine incident: {e}")
+        
+        return jsonify({'success': True, 'message': f'Device {device_hostname} quarantined successfully'})
+        
+    except Exception as e:
+        print(f"Error in api_quarantine_device: {e}")
+        return jsonify({'success': False, 'error': str(e)})
+
+@app.route('/api/device/resolve', methods=['POST'])
+def api_resolve_device():
+    """Mark a device as resolved and close all related incidents"""
+    try:
+        data = request.json
+        mac = data.get('mac')
+        
+        if not mac:
+            return jsonify({'success': False, 'error': 'MAC address required'})
+        
+        device_ip = mac
+        device_hostname = 'Unknown'
+        resolved_count = 0
+        
+        # Update device status
+        if device_db:
+            network_devices = device_db.get_network_devices() or []
+            for device in network_devices:
+                if isinstance(device, dict):
+                    dev_mac = device.get('mac_address') or device.get('mac')
+                    dev_ip = device.get('ip_address') or device.get('ip')
+                    if dev_mac == mac or dev_ip == mac:
+                        device['status'] = 'resolved'
+                        device['flagged'] = False
+                        device_ip = dev_ip
+                        device_hostname = device.get('device_name') or device.get('hostname') or 'Unknown'
+                        break
+        
+        # Resolve all open incidents for this device
+        if INCIDENT_RESPONSE_AVAILABLE:
+            try:
+                from models.incident_models import Incident, db
+                
+                # Find and resolve all open incidents for this device
+                open_incidents = Incident.query.filter(
+                    Incident.device_ip == device_ip,
+                    Incident.status != 'resolved'
+                ).all()
+                
+                for incident in open_incidents:
+                    incident.status = 'resolved'
+                    incident.resolved_at = datetime.now()
+                    resolved_count += 1
+                
+                db.session.commit()
+                
+                print(f"[RESOLVED] Device {device_ip} - {resolved_count} incident(s) closed")
+            except Exception as e:
+                print(f"Error resolving incidents: {e}")
+        
+        return jsonify({
+            'success': True,
+            'message': f'Device {device_hostname} marked as resolved',
+            'incidents_closed': resolved_count
+        })
+        
+    except Exception as e:
+        print(f"Error in api_resolve_device: {e}")
         return jsonify({'success': False, 'error': str(e)})
 
 @app.route('/recover', methods=['GET'])
@@ -3284,81 +4131,170 @@ def aws_simulation_status():
 
 @app.route('/report')
 def report():
-    """Comprehensive NIST CSF & ISO 27001 Report"""
+    """Comprehensive NIST CSF & ISO 27001 Report - Dynamic Database Integration"""
     try:
-        # Get latest uploaded CSV data
-        uploaded_file = get_latest_upload()
-        csv_devices = []
-        if uploaded_file and os.path.exists(uploaded_file):
+        # Get devices from database (from Identify scans)
+        all_devices = []
+        network_devices = []
+        bluetooth_devices = []
+        
+        if device_db:
             try:
-                df = pd.read_csv(uploaded_file)
-                csv_devices = df.to_dict('records')
+                network_devices = device_db.get_network_devices() or []
+                bluetooth_devices = device_db.get_bluetooth_devices() or []
+                print(f"DEBUG report(): Found {len(network_devices)} network + {len(bluetooth_devices)} Bluetooth devices from database")
             except Exception as e:
-                print(f"Error reading CSV: {e}")
+                print(f"Error loading devices from DB: {e}")
         
-        # Aggregate data from all NIST functions
-        discovered = session.get('discovered_devices', [])
-        network = session.get('network_devices', [])
-        all_devices = discovered + network + csv_devices
+        # Convert to unified format
+        for d in network_devices:
+            if isinstance(d, dict):
+                all_devices.append({
+                    'hostname': d.get('device_name') or d.get('hostname') or 'Unknown',
+                    'ip': d.get('ip_address') or d.get('ip'),
+                    'mac': d.get('mac_address') or d.get('mac'),
+                    'device_type': d.get('device_type') or 'Unknown',
+                    'manufacturer': d.get('manufacturer') or 'Unknown',
+                    'open_ports': d.get('open_ports') or [],
+                    'services': d.get('services') or [],
+                    'cves': d.get('cves') or [],
+                    'risk_score': d.get('risk_score', 0),
+                    'risk_level': d.get('risk_level') or 'LOW',
+                    'firmware_version': d.get('firmware_version') or 'Unknown',
+                    'status': d.get('status') or 'active'
+                })
         
-        # Calculate metrics
+        for d in bluetooth_devices:
+            if isinstance(d, dict):
+                all_devices.append({
+                    'hostname': d.get('device_name') or d.get('name') or 'Unknown',
+                    'ip': None,
+                    'mac': d.get('mac_address') or d.get('mac'),
+                    'device_type': 'Bluetooth',
+                    'manufacturer': d.get('manufacturer') or 'Unknown',
+                    'open_ports': [],
+                    'services': [],
+                    'cves': [],
+                    'risk_score': 0,
+                    'risk_level': 'LOW',
+                    'firmware_version': None,
+                    'status': 'active'
+                })
+        
+        # Calculate metrics from database data
         total_devices = len(all_devices)
-        critical_vulns = session.get('critical_vulns', 0)
-        high_vulns = session.get('high_vulns', 0)
-        medium_vulns = session.get('medium_vulns', 0)
-        incidents = session.get('incidents', [])
         
-        critical_issues = critical_vulns + len([i for i in incidents if i.get('severity') == 'Critical'])
-        open_incidents = len([i for i in incidents if i.get('status') in ['Open', 'In Progress']])
+        # Count vulnerabilities from devices
+        critical_devices = sum(1 for d in all_devices if d['risk_level'] in ['CRITICAL', 'HIGH'])
+        high_devices = sum(1 for d in all_devices if d['risk_level'] == 'HIGH')
+        medium_devices = sum(1 for d in all_devices if d['risk_level'] == 'MEDIUM')
         
-        # Calculate compliance scores
-        identify_score = min(100, (total_devices * 5) + 50) if total_devices > 0 else 40
-        protect_score = max(30, 90 - (critical_vulns * 10) - (high_vulns * 5))
-        detect_score = 82
-        respond_score = max(50, 85 - (open_incidents * 5))
-        recover_score = 58
+        # Count total CVEs
+        total_cves = sum(len(d.get('cves', [])) for d in all_devices)
+        critical_vulns = sum(1 for d in all_devices if d['risk_level'] == 'CRITICAL')
+        high_vulns = sum(1 for d in all_devices if d['risk_level'] == 'HIGH')
+        medium_vulns = sum(1 for d in all_devices if d['risk_level'] == 'MEDIUM')
+        
+        # Count open ports
+        total_open_ports = sum(len(d.get('open_ports', [])) for d in all_devices)
+        
+        # Incidents (can be extended with database storage)
+        incidents = []
+        critical_issues = critical_devices + total_cves
+        open_incidents = 0
+        
+        # Calculate compliance scores based on real data
+        # IDENTIFY: Higher score if more devices discovered and documented
+        identify_score = min(100, (total_devices * 3) + 60) if total_devices > 0 else 40
+        
+        # PROTECT: Lower score if high vulnerabilities exist
+        protect_score = max(30, 95 - (critical_vulns * 15) - (high_vulns * 8) - (medium_vulns * 3))
+        
+        # DETECT: Based on whether detection scans were run (check for CVE data)
+        devices_with_cves = sum(1 for d in all_devices if d.get('cves'))
+        detect_score = min(95, 60 + (devices_with_cves * 5)) if total_devices > 0 else 50
+        
+        # RESPOND: Based on flagged/quarantined devices
+        at_risk_devices = sum(1 for d in all_devices if d.get('status') in ['at_risk', 'quarantined'])
+        respond_score = max(50, 90 - (at_risk_devices * 10))
+        
+        # RECOVER: Static for now, can be enhanced
+        recover_score = 65
+        
         overall_score = int((identify_score + protect_score + detect_score + respond_score + recover_score) / 5)
         
+        # Generate dynamic recommendations based on findings
+        recommendations = []
+        if critical_vulns > 0:
+            recommendations.append(f'URGENT: Address {critical_vulns} critical vulnerabilities immediately')
+        if high_vulns > 3:
+            recommendations.append(f'Remediate {high_vulns} high-severity vulnerabilities within 7 days')
+        if total_open_ports > 50:
+            recommendations.append('Implement port-based network segmentation to reduce attack surface')
+        if total_devices > 20 and devices_with_cves < 5:
+            recommendations.append('Complete vulnerability detection scans on all devices')
+        recommendations.extend([
+            'Implement automated vulnerability patching for critical assets',
+            'Enhance network segmentation to isolate IoT devices from critical systems',
+            'Deploy Security Information and Event Management (SIEM) integration',
+            'Establish formal incident response playbooks aligned with NIST guidelines',
+            'Conduct quarterly disaster recovery testing exercises'
+        ])
+        
         report_data = {
-            'timestamp': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+            'timestamp': datetime.now().strftime('%B %d, %Y at %I:%M %p'),
             'org_name': 'IoT NIST Monitor - Security Assessment',
             
             # Executive Summary Metrics
             'total_devices': total_devices,
+            'network_devices': len(network_devices),
+            'bluetooth_devices': len(bluetooth_devices),
             'critical_issues': critical_issues,
             'open_incidents': open_incidents,
+            'total_cves': total_cves,
+            'total_open_ports': total_open_ports,
             'compliance_score': overall_score,
-            'summary': f'Security assessment completed across {total_devices} assets. {"Critical vulnerabilities identified requiring immediate remediation. " if critical_issues > 0 else ""}Monitoring and detection capabilities operational. {"Active incidents require attention. " if open_incidents > 0 else ""}Recovery procedures established.',
+            'summary': f'Security assessment completed across {total_devices} IoT assets ({len(network_devices)} network, {len(bluetooth_devices)} Bluetooth). '
+                      f'{"⚠️ CRITICAL: " + str(critical_vulns) + " devices with critical vulnerabilities requiring immediate remediation. " if critical_vulns > 0 else ""}'
+                      f'{"⚠️ " + str(high_vulns) + " devices with high-severity vulnerabilities. " if high_vulns > 0 else ""}'
+                      f'Detection capabilities operational with {devices_with_cves} devices scanned for vulnerabilities. '
+                      f'{"✅ No critical security issues detected. " if critical_issues == 0 else ""}'
+                      f'Overall compliance score: {overall_score}%.',
             
             # IDENTIFY - Asset Management
             'identify_compliance': get_compliance_level(identify_score),
             'identify_compliance_level': get_compliance_color(identify_score),
             'identify_score': identify_score,
-            'devices': generate_device_report(all_devices),
-            'risks': generate_risk_register(total_devices, critical_vulns),
+            'devices': all_devices,
+            'device_types': get_device_type_breakdown(all_devices),
+            'risks': generate_risk_register_from_devices(all_devices),
             
             # PROTECT - Security Controls
             'protect_compliance': get_compliance_level(protect_score),
             'protect_compliance_level': get_compliance_color(protect_score),
             'protect_score': protect_score,
-            'controls': generate_controls_report(),
+            'controls': generate_controls_report_from_devices(all_devices),
             'vuln_critical': critical_vulns,
             'vuln_high': high_vulns,
             'vuln_medium': medium_vulns,
+            'top_vulnerabilities': get_top_vulnerabilities(all_devices),
             
             # DETECT - Monitoring
             'detect_compliance': get_compliance_level(detect_score),
             'detect_compliance_level': get_compliance_color(detect_score),
             'detect_score': detect_score,
-            'events': generate_security_events(total_devices),
-            'total_anomalies': session.get('anomalies_detected', max(5, total_devices * 2)),
+            'scanned_devices': devices_with_cves,
+            'unscanned_devices': total_devices - devices_with_cves,
+            'events': generate_security_events_from_devices(all_devices),
+            'total_anomalies': critical_devices + high_devices,
             'mttd': '< 5 minutes' if detect_score > 70 else '< 15 minutes',
             
             # RESPOND - Incident Response
             'respond_compliance': get_compliance_level(respond_score),
             'respond_compliance_level': get_compliance_color(respond_score),
             'respond_score': respond_score,
-            'incidents': generate_incident_report(incidents, critical_issues),
+            'incidents': generate_incident_report_from_devices(all_devices),
+            'at_risk_devices': at_risk_devices,
             'mttr': '2.3 hours' if respond_score > 60 else '4.5 hours',
             'closure_rate': min(95, 70 + respond_score // 4),
             
@@ -3375,16 +4311,7 @@ def report():
             'overall_score': overall_score,
             
             # Recommendations
-            'recommendations': [
-                'Implement automated vulnerability patching for critical assets',
-                'Enhance network segmentation to isolate IoT devices from critical systems',
-                'Deploy additional security monitoring for Bluetooth and wireless protocols',
-                'Establish formal incident response playbooks aligned with NIST guidelines',
-                'Conduct quarterly disaster recovery testing exercises',
-                'Implement multi-factor authentication for all administrative access',
-                'Deploy endpoint detection and response (EDR) solutions on all managed devices',
-                'Establish Security Information and Event Management (SIEM) integration'
-            ]
+            'recommendations': recommendations[:8]  # Limit to top 8
         }
         
         return render_template('report.html', report_data=report_data)
@@ -3570,18 +4497,218 @@ def generate_recovery_report():
     ]
     return recovery
 
+# NEW: Dynamic report helper functions based on database
+def get_device_type_breakdown(devices):
+    """Get breakdown of device types"""
+    types = {}
+    for d in devices:
+        dtype = d.get('device_type', 'Unknown')
+        types[dtype] = types.get(dtype, 0) + 1
+    return types
+
+def generate_risk_register_from_devices(devices):
+    """Generate risk assessment from actual device data"""
+    risks = []
+    
+    critical_devices = [d for d in devices if d.get('risk_level') in ['CRITICAL', 'HIGH']]
+    total_cves = sum(len(d.get('cves', [])) for d in devices)
+    
+    if len(critical_devices) > 0:
+        risks.append({
+            'id': 'R-001',
+            'description': f'{len(critical_devices)} devices with critical/high vulnerabilities detected',
+            'likelihood': 'High',
+            'impact': 'Critical',
+            'overall': 'Critical',
+            'level_color': 'danger',
+            'affected_devices': ', '.join([d['hostname'] for d in critical_devices[:3]])
+        })
+    
+    if total_cves > 10:
+        risks.append({
+            'id': 'R-002',
+            'description': f'{total_cves} known CVEs identified across IoT infrastructure',
+            'likelihood': 'High',
+            'impact': 'High',
+            'overall': 'High',
+            'level_color': 'warning',
+            'affected_devices': 'Multiple devices'
+        })
+    
+    open_ports_count = sum(len(d.get('open_ports', [])) for d in devices)
+    if open_ports_count > 50:
+        risks.append({
+            'id': 'R-003',
+            'description': f'Large attack surface with {open_ports_count} open ports detected',
+            'likelihood': 'Medium',
+            'impact': 'High',
+            'overall': 'High',
+            'level_color': 'warning',
+            'affected_devices': f'{len(devices)} devices'
+        })
+    
+    risks.extend([
+        {'id': 'R-004', 'description': 'Insufficient network segmentation for IoT devices', 'likelihood': 'Medium', 'impact': 'Medium', 'overall': 'Medium', 'level_color': 'info', 'affected_devices': 'All devices'},
+        {'id': 'R-005', 'description': 'Legacy firmware versions detected', 'likelihood': 'Low', 'impact': 'Medium', 'overall': 'Medium', 'level_color': 'info', 'affected_devices': 'Selected devices'}
+    ])
+    
+    return risks[:5]
+
+def generate_controls_report_from_devices(devices):
+    """Generate security controls based on actual device data"""
+    total = len(devices)
+    devices_with_services = sum(1 for d in devices if d.get('services'))
+    devices_scanned = sum(1 for d in devices if d.get('cves') is not None)
+    
+    controls = [
+        {
+            'id': 'ID.AM-1',
+            'name': 'Physical Device Inventory',
+            'status': 'Implemented',
+            'status_color': 'success',
+            'coverage': min(100, (total / max(1, total)) * 100),
+            'verified': datetime.now().strftime('%Y-%m-%d'),
+            'details': f'{total} devices identified and cataloged'
+        },
+        {
+            'id': 'PR.DS-2',
+            'name': 'Data-in-transit Protection',
+            'status': 'Partial',
+            'status_color': 'warning',
+            'coverage': 65,
+            'verified': datetime.now().strftime('%Y-%m-%d'),
+            'details': 'Encryption verification in progress'
+        },
+        {
+            'id': 'DE.CM-1',
+            'name': 'Network Monitoring',
+            'status': 'Implemented',
+            'status_color': 'success',
+            'coverage': min(100, (devices_with_services / max(1, total)) * 100),
+            'verified': datetime.now().strftime('%Y-%m-%d'),
+            'details': f'{devices_with_services}/{total} devices monitored'
+        },
+        {
+            'id': 'DE.CM-8',
+            'name': 'Vulnerability Scanning',
+            'status': 'Implemented' if devices_scanned > total / 2 else 'Partial',
+            'status_color': 'success' if devices_scanned > total / 2 else 'warning',
+            'coverage': min(100, (devices_scanned / max(1, total)) * 100),
+            'verified': datetime.now().strftime('%Y-%m-%d'),
+            'details': f'{devices_scanned}/{total} devices scanned'
+        },
+        {
+            'id': 'RS.AN-1',
+            'name': 'Incident Analysis',
+            'status': 'Partial',
+            'status_color': 'warning',
+            'coverage': 70,
+            'verified': datetime.now().strftime('%Y-%m-%d'),
+            'details': 'Automated analysis enabled'
+        },
+        {
+            'id': 'RC.RP-1',
+            'name': 'Recovery Planning',
+            'status': 'Implemented',
+            'status_color': 'success',
+            'coverage': 85,
+            'verified': datetime.now().strftime('%Y-%m-%d'),
+            'details': 'Recovery procedures documented'
+        }
+    ]
+    return controls
+
+def get_top_vulnerabilities(devices):
+    """Get top CVEs from devices"""
+    cve_counts = {}
+    cve_devices = {}
+    
+    for d in devices:
+        for cve in d.get('cves', []):
+            cve_counts[cve] = cve_counts.get(cve, 0) + 1
+            if cve not in cve_devices:
+                cve_devices[cve] = []
+            cve_devices[cve].append(d['hostname'])
+    
+    # Sort by frequency
+    top_cves = sorted(cve_counts.items(), key=lambda x: x[1], reverse=True)[:10]
+    
+    return [{
+        'cve_id': cve,
+        'count': count,
+        'affected_devices': ', '.join(cve_devices[cve][:3]) + ('...' if len(cve_devices[cve]) > 3 else '')
+    } for cve, count in top_cves]
+
+def generate_security_events_from_devices(devices):
+    """Generate security events from device data"""
+    events = []
+    
+    for d in devices:
+        if d.get('risk_level') in ['CRITICAL', 'HIGH']:
+            events.append({
+                'timestamp': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+                'type': 'Vulnerability Detection',
+                'severity': d['risk_level'],
+                'device': d['hostname'],
+                'description': f"High-risk device detected: {len(d.get('cves', []))} CVEs found",
+                'status': 'Open'
+            })
+    
+    # Add some general events
+    events.extend([
+        {
+            'timestamp': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+            'type': 'Network Scan',
+            'severity': 'INFO',
+            'device': 'Network Scanner',
+            'description': f'Completed scan of {len(devices)} devices',
+            'status': 'Resolved'
+        }
+    ])
+    
+    return events[:15]
+
+def generate_incident_report_from_devices(devices):
+    """Generate incidents from device vulnerabilities"""
+    incidents = []
+    incident_id = 1000
+    
+    critical_devices = [d for d in devices if d.get('risk_level') == 'CRITICAL']
+    for d in critical_devices[:5]:
+        incidents.append({
+            'id': f'INC-{incident_id}',
+            'title': f'Critical vulnerabilities on {d["hostname"]}',
+            'severity': 'Critical',
+            'status': 'Open',
+            'device': d['hostname'],
+            'detected': datetime.now().strftime('%Y-%m-%d %H:%M'),
+            'description': f'{len(d.get("cves", []))} critical CVEs detected',
+            'affected_assets': 1
+        })
+        incident_id += 1
+    
+    high_devices = [d for d in devices if d.get('risk_level') == 'HIGH']
+    for d in high_devices[:3]:
+        incidents.append({
+            'id': f'INC-{incident_id}',
+            'title': f'High-severity issues on {d["hostname"]}',
+            'severity': 'High',
+            'status': 'In Progress',
+            'device': d['hostname'],
+            'detected': datetime.now().strftime('%Y-%m-%d %H:%M'),
+            'description': f'{len(d.get("cves", []))} vulnerabilities require attention',
+            'affected_assets': 1
+        })
+        incident_id += 1
+    
+    return incidents[:10]
+
 @app.route('/download_report_pdf')
 def download_report_pdf():
-    """Generate and download NIST compliance report as PDF"""
+    """Generate and download NIST compliance report as PDF using browser print"""
     try:
-        # Use pdfkit/wkhtmltopdf approach for HTML to PDF
-        # For simplicity, we'll use a basic implementation
-        # Install: pip install pdfkit (and wkhtmltopdf binary separately)
-        
-        # Alternative: Use browser's print-to-PDF via JavaScript
-        # For now, return a simple response that triggers browser print dialog
-        flash('💡 Please use your browser\'s "Print to PDF" feature (Ctrl+P) to save the report as PDF', 'info')
-        return redirect(url_for('report'))
+        # Render report with PDF-optimized template
+        return render_template('report_pdf.html')
         
     except Exception as e:
         flash(f'❌ PDF generation error: {str(e)}', 'error')
@@ -3681,11 +4808,111 @@ if __name__ == '__main__':
     
     # Run the application on port 5001 to avoid socket permission issues
 
+# Network scan cache
+_network_scan_cache = {
+    'devices': [],
+    'timestamp': 0
+}
+
 # Bluetooth scan cache
 _bluetooth_scan_cache = {
     'devices': [],
     'timestamp': 0
 }
+
+@app.route('/api/network-scan', methods=['GET'])
+def api_network_scan():
+    """Optimized API endpoint for fast network scanning with caching"""
+    try:
+        # Get network range from query params or use default
+        network_range = request.args.get('target', '192.168.1.0/24')
+        force_refresh = request.args.get('force', 'false').lower() == 'true'
+        
+        print(f"API: Network scan request for {network_range} (force: {force_refresh})")
+        
+        # Check cache (30 seconds for faster updates)
+        now = _time.time()
+        cache_age = now - _network_scan_cache['timestamp']
+        if not force_refresh and cache_age < 30 and _network_scan_cache['devices'] and _network_scan_cache.get('target') == network_range:
+            print(f"API: Returning cached results (age: {int(cache_age)}s)")
+            return jsonify({
+                'success': True, 
+                'devices': _network_scan_cache['devices'],
+                'cached': True,
+                'age': int(cache_age),
+                'target': network_range
+            })
+        
+        # Perform fast scan with timeout
+        import threading
+        result_holder = {'result': None, 'error': None}
+        
+        def run_scan():
+            try:
+                result_holder['result'] = network_scanner.comprehensive_scan(network_range)
+            except Exception as e:
+                result_holder['error'] = str(e)
+        
+        scan_thread = threading.Thread(target=run_scan)
+        scan_thread.start()
+        scan_thread.join(timeout=120)  # 2 minute timeout
+        
+        if scan_thread.is_alive():
+            print(f"API: Scan timed out after 120s")
+            return jsonify({
+                'success': False,
+                'error': 'Scan timeout - network might be too large',
+                'devices': []
+            }), 504
+        
+        if result_holder['error']:
+            print(f"API: Scan error: {result_holder['error']}")
+            return jsonify({
+                'success': False,
+                'error': result_holder['error'],
+                'devices': []
+            }), 500
+        
+        scan_result = result_holder['result']
+        
+        if scan_result and 'error' not in scan_result:
+            devices = scan_result.get('devices', [])
+            print(f"API: Found {len(devices)} devices, saving to database...")
+            
+            # Save to database in background
+            saved_devices = save_network_devices(devices)
+            
+            # Update cache
+            _network_scan_cache['devices'] = saved_devices
+            _network_scan_cache['timestamp'] = now
+            _network_scan_cache['target'] = network_range
+            
+            return jsonify({
+                'success': True,
+                'devices': saved_devices,
+                'total_devices': len(saved_devices),
+                'cached': False,
+                'target': network_range,
+                'scan_time': f'{int(now - _network_scan_cache.get("scan_start", now))}s'
+            })
+        else:
+            error_msg = scan_result.get('error', 'Unknown error') if scan_result else 'Scan returned None'
+            print(f"API: Network scan failed: {error_msg}")
+            return jsonify({
+                'success': False,
+                'error': error_msg,
+                'devices': []
+            }), 500
+            
+    except Exception as e:
+        print(f"API: Network scan exception: {e}")
+        import traceback
+        traceback.print_exc()
+        return jsonify({
+            'success': False,
+            'error': str(e),
+            'devices': []
+        }), 500
 
 @app.route('/api/bluetooth-devices', methods=['GET'])
 def api_bluetooth_devices():

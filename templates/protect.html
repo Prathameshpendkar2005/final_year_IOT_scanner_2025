@@ -215,11 +215,8 @@
         <div class="container text-center">
             <h1 class="display-4">IoT NIST Monitor</h1>
             <p class="lead">Comprehensive IoT Security Playbooks and Monitoring for your infrastructure</p>
-            <a href="#playbooks" class="btn btn-light btn-lg mt-3 me-2">
+            <a href="#playbooks" class="btn btn-light btn-lg mt-3">
                 <i class="fas fa-download me-2"></i>Download Playbooks
-            </a>
-            <a href="#iot-guide" class="btn btn-outline-light btn-lg mt-3">
-                <i class="fas fa-book me-2"></i>Learn More
             </a>
         </div>
     </div>
@@ -227,28 +224,63 @@
     <div class="container">
         <!-- Security Alerts Section -->
         <div class="row mb-4">
-            <div class="col-md-8 mx-auto">
+            <div class="col-md-10 mx-auto">
                 <h3 class="section-title">Security Alerts</h3>
                 
-                <div class="alert alert-danger d-flex align-items-center" role="alert">
-                    <i class="fas fa-exclamation-triangle me-3 fs-4"></i>
-                    <div>
-                        <h5 class="alert-heading">Critical Security Update Required</h5>
-                        <p class="mb-0">Apply the latest hardening playbooks to address newly discovered vulnerabilities.</p>
+                {% if security_alerts %}
+                    {% for alert in security_alerts %}
+                        {% if alert.severity == 'critical' %}
+                            <div class="alert alert-danger d-flex align-items-start" role="alert">
+                                <i class="fas {{ alert.icon }} me-3 fs-4 mt-1"></i>
+                                <div class="flex-grow-1">
+                                    <h5 class="alert-heading">{{ alert.title }}</h5>
+                                    <p class="mb-1">{{ alert.description }}</p>
+                                    <p class="mb-1"><strong>Affected:</strong> {{ alert.affected }}</p>
+                                    {% if alert.cve_list %}
+                                        <p class="mb-0"><strong>CVEs:</strong> {{ ', '.join(alert.cve_list) }}</p>
+                                    {% endif %}
+                                    {% if alert.ports %}
+                                        <p class="mb-0"><strong>Open Ports:</strong> {{ ', '.join(alert.ports|map('string')) }}</p>
+                                    {% endif %}
+                                    {% if alert.timestamp %}
+                                        <small class="text-muted">Detected: {{ alert.timestamp.strftime('%Y-%m-%d %H:%M') }}</small>
+                                    {% endif %}
+                                </div>
+                            </div>
+                        {% elif alert.severity == 'warning' %}
+                            <div class="alert-item p-3 mb-3 bg-white rounded shadow-sm border-start border-warning border-4">
+                                <h5><i class="fas {{ alert.icon }} me-2 text-warning"></i>{{ alert.title }}</h5>
+                                <p class="mb-1">{{ alert.description }}</p>
+                                <p class="mb-1"><strong>Affected:</strong> {{ alert.affected }}</p>
+                                {% if alert.cve_list %}
+                                    <p class="mb-1"><strong>CVEs:</strong> {{ ', '.join(alert.cve_list) }}</p>
+                                {% endif %}
+                                {% if alert.ports %}
+                                    <p class="mb-1"><strong>Open Ports:</strong> {{ ', '.join(alert.ports|map('string')) }}</p>
+                                {% endif %}
+                                {% if alert.timestamp %}
+                                    <small class="text-muted">Detected: {{ alert.timestamp.strftime('%Y-%m-%d %H:%M') }}</small>
+                                {% endif %}
+                            </div>
+                        {% else %}
+                            <div class="alert alert-info d-flex align-items-center" role="alert">
+                                <i class="fas {{ alert.icon }} me-3 fs-4"></i>
+                                <div>
+                                    <h5 class="alert-heading mb-1">{{ alert.title }}</h5>
+                                    <p class="mb-0">{{ alert.description }}</p>
+                                </div>
+                            </div>
+                        {% endif %}
+                    {% endfor %}
+                {% else %}
+                    <div class="alert alert-info d-flex align-items-center" role="alert">
+                        <i class="fas fa-info-circle me-3 fs-4"></i>
+                        <div>
+                            <h5 class="alert-heading mb-1">No Security Alerts</h5>
+                            <p class="mb-0">Upload a scan or check the database for security information.</p>
+                        </div>
                     </div>
-                </div>
-                
-                <div class="alert-item p-3 mb-3 bg-white rounded shadow-sm">
-                    <h5><i class="fas fa-bug me-2"></i>Log4j Vulnerability Detection</h5>
-                    <p class="mb-1">Affected systems: Linux servers, Windows servers</p>
-                    <small class="text-muted">Last detected: 2 hours ago</small>
-                </div>
-                
-                <div class="alert-item p-3 mb-3 bg-white rounded shadow-sm">
-                    <h5><i class="fas fa-shield-alt me-2"></i>Firewall Policy Violation</h5>
-                    <p class="mb-1">Unauthorized access attempt detected on Palo Alto firewall</p>
-                    <small class="text-muted">Last detected: 5 hours ago</small>
-                </div>
+                {% endif %}
             </div>
         </div>
 
@@ -257,16 +289,31 @@
             <div class="col-md-12">
                 <h3 class="section-title">Risk Assessment</h3>
                 
+                {% set total_devices = risk_stats.high + risk_stats.medium + risk_stats.low %}
+                {% if total_devices > 0 %}
+                    {% set high_percent = (risk_stats.high / total_devices * 100)|round|int %}
+                    {% set medium_percent = (risk_stats.medium / total_devices * 100)|round|int %}
+                    {% set low_percent = (risk_stats.low / total_devices * 100)|round|int %}
+                {% else %}
+                    {% set high_percent = 0 %}
+                    {% set medium_percent = 0 %}
+                    {% set low_percent = 0 %}
+                {% endif %}
+                
                 <div class="row">
                     <div class="col-md-4">
                         <div class="card risk-high">
                             <div class="card-body">
                                 <h5 class="card-title"><i class="fas fa-exclamation-circle me-2"></i>High Risk</h5>
                                 <p class="card-text">Systems without recent security updates or proper firewall configuration.</p>
-                                <div class="progress mb-2">
-                                    <div class="progress-bar bg-danger" role="progressbar" style="width: 85%"></div>
+                                <div class="progress mb-2" style="height: 25px;">
+                                    <div class="progress-bar bg-danger" role="progressbar" 
+                                         style="width: {{ high_percent }}%"
+                                         aria-valuenow="{{ high_percent }}" aria-valuemin="0" aria-valuemax="100">
+                                        {{ high_percent }}%
+                                    </div>
                                 </div>
-                                <small>12 systems affected</small>
+                                <small><strong>{{ risk_stats.high }}</strong> systems affected</small>
                             </div>
                         </div>
                     </div>
@@ -276,10 +323,14 @@
                             <div class="card-body">
                                 <h5 class="card-title"><i class="fas fa-exclamation-triangle me-2"></i>Medium Risk</h5>
                                 <p class="card-text">Systems with partial security configurations or outdated policies.</p>
-                                <div class="progress mb-2">
-                                    <div class="progress-bar bg-warning" role="progressbar" style="width: 45%"></div>
+                                <div class="progress mb-2" style="height: 25px;">
+                                    <div class="progress-bar bg-warning" role="progressbar" 
+                                         style="width: {{ medium_percent }}%"
+                                         aria-valuenow="{{ medium_percent }}" aria-valuemin="0" aria-valuemax="100">
+                                        {{ medium_percent }}%
+                                    </div>
                                 </div>
-                                <small>24 systems affected</small>
+                                <small><strong>{{ risk_stats.medium }}</strong> systems affected</small>
                             </div>
                         </div>
                     </div>
@@ -289,14 +340,25 @@
                             <div class="card-body">
                                 <h5 class="card-title"><i class="fas fa-check-circle me-2"></i>Low Risk</h5>
                                 <p class="card-text">Systems with current security configurations and regular updates.</p>
-                                <div class="progress mb-2">
-                                    <div class="progress-bar bg-success" role="progressbar" style="width: 15%"></div>
+                                <div class="progress mb-2" style="height: 25px;">
+                                    <div class="progress-bar bg-success" role="progressbar" 
+                                         style="width: {{ low_percent if low_percent > 0 else 15 }}%"
+                                         aria-valuenow="{{ low_percent }}" aria-valuemin="0" aria-valuemax="100">
+                                        {{ low_percent }}%
+                                    </div>
                                 </div>
-                                <small>8 systems affected</small>
+                                <small><strong>{{ risk_stats.low }}</strong> systems affected</small>
                             </div>
                         </div>
                     </div>
                 </div>
+                
+                {% if total_devices == 0 %}
+                    <div class="alert alert-info mt-3">
+                        <i class="fas fa-info-circle me-2"></i>
+                        No devices found in database. Upload a scan or check network devices to populate risk assessment.
+                    </div>
+                {% endif %}
             </div>
         </div>
 
@@ -705,22 +767,6 @@ ansible localhost -m ping
         </div>
     </div>
 
-    <!-- Footer -->
-    <footer class="mt-5">
-        <div class="container">
-            <div class="row">
-                <div class="col-md-6">
-                    <h5>Ansible Security Hardening Portal</h5>
-                    <p>Production-ready playbooks for securing your infrastructure</p>
-                </div>
-                <div class="col-md-6 text-end">
-                    <p>&copy; 2023 Security Operations Center</p>
-                    <p>All playbooks follow DevSec hardening standards</p>
-                </div>
-            </div>
-        </div>
-    </footer>
-
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha1/dist/js/bootstrap.bundle.min.js"></script>
     <script>
         // Ansible playbook content for download
@@ -994,5 +1040,49 @@ ansible localhost -m ping
             });
         });
     </script>
+
+    <!-- Footer -->
+    <footer class="footer bg-dark text-white py-4 mt-5">
+      <div class="container">
+        <div class="row">
+          <div class="col-md-6">
+            <h5><i class="fas fa-shield-alt me-2"></i>IoT NIST Monitor</h5>
+            <p class="mb-0">
+              Comprehensive IoT security monitoring aligned with NIST
+              Cybersecurity Framework
+            </p>
+          </div>
+          <div class="col-md-6 text-md-end">
+            <p class="mb-1">
+              &copy; 2025 Team Sentinel (Final Year CSIT). All rights reserved.
+            </p>
+            <p class="mb-1 small">
+              Year-End Project • Final Year CSIT • Team Sentinel
+            </p>
+            <p class="mb-1 small">
+              NIST CSF v1.1 — Aligned for IoT
+            </p>
+            <p class="mb-1 small">
+              Project Repository: 
+              <a href="https://github.com/Prathamesh6607/Demo.git" target="_blank" rel="noopener" class="link-light text-decoration-underline">
+                <i class="fab fa-github me-1"></i>GitHub
+              </a>
+            </p>
+            <p class="mb-0 small">
+              Team:
+              <a href="http://linkedin.com/in/bhumika-deshmukh-513932251" target="_blank" rel="noopener" class="link-light text-decoration-underline"><i class="fab fa-linkedin-in me-1"></i>Bhumika Deshmukh</a>
+              •
+              <a href="https://www.linkedin.com/in/prathamesh-pendkar-1750b1248/" target="_blank" rel="noopener" class="link-light text-decoration-underline"><i class="fab fa-linkedin-in me-1"></i>Prathamesh Pendkar</a>
+              •
+              <a href="https://www.linkedin.com/in/anisha-miranda" target="_blank" rel="noopener" class="link-light text-decoration-underline"><i class="fab fa-linkedin-in me-1"></i>Anisha Miranda</a>
+              •
+              <a href="https://www.linkedin.com/in/yash-shingate" target="_blank" rel="noopener" class="link-light text-decoration-underline"><i class="fab fa-linkedin-in me-1"></i>Yash Shingate</a>
+              •
+              <a href="https://www.linkedin.com/in/tanmay-karle-a40054259" target="_blank" rel="noopener" class="link-light text-decoration-underline"><i class="fab fa-linkedin-in me-1"></i>Tanmay Karle</a>
+            </p>
+          </div>
+        </div>
+      </div>
+    </footer>
 </body>
 </html>

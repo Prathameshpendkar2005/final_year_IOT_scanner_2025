@@ -156,7 +156,40 @@
           document.getElementById('deviceCount').textContent=rows.length;
         }
     async function updateDashboard(){const data=await fetchDevices();renderDeviceList(data.wifi,'wifiDeviceList','No WiFi networks');renderDeviceList(data.bluetooth,'bluetoothDeviceList','No Bluetooth devices');renderBluetoothNew(data.bluetooth_new);renderIotTable(data);}    
-    async function startNmapScan(){const s=document.getElementById('wifiStatus');const pb=document.getElementById('wifiProgress');s.textContent='Running nmap...';pb.style.width='10%';pb.textContent='10%';try{const r=await fetch(`${NODE_BASE}/api/nmap`);if(r.ok){pb.style.width='100%';pb.textContent='100%';s.textContent='Scan complete';updateDashboard();}else{pb.style.width='0%';pb.textContent='0%';s.textContent='Scan failed';}}catch(e){pb.style.width='0%';pb.textContent='0%';s.textContent='Error';}}
+    async function startNmapScan(){
+      const s=document.getElementById('wifiStatus');
+      const pb=document.getElementById('wifiProgress');
+      s.textContent='Running nmap...';
+      pb.style.width='10%';
+      pb.textContent='10%';
+      try{
+        // Call Flask API endpoint instead of Node.js
+        const r=await fetch('/api/network-scan?target=192.168.1.0/24');
+        if(r.ok){
+          const data = await r.json();
+          if(data.success){
+            pb.style.width='100%';
+            pb.textContent='100%';
+            s.textContent=`Scan complete - ${data.total_devices || 0} devices found`;
+            console.log('Network scan saved', data.total_devices, 'devices to database');
+            updateDashboard();
+          }else{
+            pb.style.width='0%';
+            pb.textContent='0%';
+            s.textContent='Scan failed: ' + (data.error || 'Unknown error');
+          }
+        }else{
+          pb.style.width='0%';
+          pb.textContent='0%';
+          s.textContent='Scan failed';
+        }
+      }catch(e){
+        pb.style.width='0%';
+        pb.textContent='0%';
+        s.textContent='Error: ' + e.message;
+        console.error('Nmap scan error:', e);
+      }
+    }
     async function startBluetoothScan(){
       const s=document.getElementById('btStatus');
       const pb=document.getElementById('btProgress');

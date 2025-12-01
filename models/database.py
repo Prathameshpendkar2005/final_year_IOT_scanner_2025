@@ -2,7 +2,7 @@ import sqlite3
 import json
 from typing import List, Dict, Any, Optional
 from datetime import datetime, timedelta
-from device_models import IoTDevice, DeviceStatus, RiskLevel
+from models.device_models import IoTDevice, DeviceStatus, RiskLevel
 
 class DeviceDatabase:
     def __init__(self, db_path: str = "iot_devices.db"):

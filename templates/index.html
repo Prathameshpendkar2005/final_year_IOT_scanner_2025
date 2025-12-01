@@ -17,6 +17,270 @@
   </div>
 </div>
 
+<!-- About & Workflow -->
+<div class="card border-0 shadow-sm mb-4">
+  <div class="card-body">
+    <div class="row g-4 align-items-start">
+      <div class="col-lg-6">
+        <h5 class="mb-2"><i class="fas fa-info-circle me-2 text-primary"></i>About the Project</h5>
+        
+        <h6 class="text-primary mb-2"><i class="fas fa-lightbulb me-1"></i> The Problem We Solved</h6>
+        <p class="small mb-3">
+          Small businesses and individual professionals often face a critical challenge: <strong>conducting business with 
+          U.S. companies requires NIST Cybersecurity Framework compliance</strong>, but enterprise-grade IoT security scanners 
+          are expensive, complex, and require specialized teams. Team Sentinel identified this gap during our final year 
+          research—companies were forced to choose between costly third-party audits or risking non-compliance and losing 
+          contracts. <strong>We built Sentinel as a standalone, affordable, open-source IoT security scanner</strong> that enables 
+          small organizations to quickly assess their IoT infrastructure, identify vulnerabilities, and generate NIST-compliant 
+          reports without enterprise budgets or security expertise.
+        </p>
+        
+        <h6 class="text-success mb-2"><i class="fas fa-cogs me-1"></i> Technologies Used</h6>
+        <div class="row g-2 mb-3">
+          <div class="col-6">
+            <div class="p-2 bg-light rounded">
+              <small><strong>Backend:</strong> Python Flask, SQLite</small>
+            </div>
+          </div>
+          <div class="col-6">
+            <div class="p-2 bg-light rounded">
+              <small><strong>Frontend:</strong> Bootstrap 5, Jinja2</small>
+            </div>
+          </div>
+          <div class="col-6">
+            <div class="p-2 bg-light rounded">
+              <small><strong>Scanning:</strong> Nmap, PyBluez</small>
+            </div>
+          </div>
+          <div class="col-6">
+            <div class="p-2 bg-light rounded">
+              <small><strong>Protocols:</strong> MQTT, CoAP, Modbus</small>
+            </div>
+          </div>
+          <div class="col-6">
+            <div class="p-2 bg-light rounded">
+              <small><strong>Threat Intel:</strong> CVE APIs, NVD</small>
+            </div>
+          </div>
+          <div class="col-6">
+            <div class="p-2 bg-light rounded">
+              <small><strong>Reporting:</strong> jsPDF, PDF Export</small>
+            </div>
+          </div>
+        </div>
+        
+        <h6 class="text-secondary mb-2"><i class="fas fa-check-circle me-1"></i> Key Features</h6>
+        <ul class="small text-muted mb-0">
+          <li>Network & Bluetooth device discovery with service fingerprinting</li>
+          <li>Automated CVE mapping and vulnerability scoring (CVSS)</li>
+          <li>Real-time protocol analysis (MQTT, CoAP, Modbus, BACnet)</li>
+          <li>Incident response workspace with device flagging and ticketing</li>
+          <li>NIST CSF v1.1 compliance scoring and PDF report generation</li>
+          <li>Ansible hardening playbooks for automated remediation</li>
+        </ul>
+      </div>
+      <div class="col-lg-6">
+        <h5 class="mb-3"><i class="fas fa-route me-2 text-success"></i>NIST Framework Workflow</h5>
+        <div class="workflow-diagram">
+          <!-- Step 1: Identify -->
+          <div class="workflow-step d-flex align-items-center mb-3">
+            <div class="workflow-number bg-primary text-white rounded-circle d-flex align-items-center justify-content-center me-3" style="width: 40px; height: 40px; flex-shrink: 0;">
+              <strong>1</strong>
+            </div>
+            <div class="flex-grow-1">
+              <div class="d-flex align-items-center mb-1">
+                <i class="fas fa-fingerprint text-primary me-2"></i>
+                <strong>Identify</strong>
+              </div>
+              <small class="text-muted">Scan network and Bluetooth to discover IoT devices, map assets, and establish baseline inventory</small>
+            </div>
+          </div>
+          
+          <div class="text-center mb-3">
+            <i class="fas fa-arrow-down text-muted"></i>
+          </div>
+          
+          <!-- Step 2: Protect -->
+          <div class="workflow-step d-flex align-items-center mb-3">
+            <div class="workflow-number bg-success text-white rounded-circle d-flex align-items-center justify-content-center me-3" style="width: 40px; height: 40px; flex-shrink: 0;">
+              <strong>2</strong>
+            </div>
+            <div class="flex-grow-1">
+              <div class="d-flex align-items-center mb-1">
+                <i class="fas fa-lock text-success me-2"></i>
+                <strong>Protect</strong>
+              </div>
+              <small class="text-muted">Apply security controls, configure access policies, and implement safeguards for discovered devices</small>
+            </div>
+          </div>
+          
+          <div class="text-center mb-3">
+            <i class="fas fa-arrow-down text-muted"></i>
+          </div>
+          
+          <!-- Step 3: Detect -->
+          <div class="workflow-step d-flex align-items-center mb-3">
+            <div class="workflow-number bg-warning text-white rounded-circle d-flex align-items-center justify-content-center me-3" style="width: 40px; height: 40px; flex-shrink: 0;">
+              <strong>3</strong>
+            </div>
+            <div class="flex-grow-1">
+              <div class="d-flex align-items-center mb-1">
+                <i class="fas fa-search text-warning me-2"></i>
+                <strong>Detect</strong>
+              </div>
+              <small class="text-muted">Monitor devices continuously, analyze protocol traffic, and identify vulnerabilities (CVEs)</small>
+            </div>
+          </div>
+          
+          <div class="text-center mb-3">
+            <i class="fas fa-arrow-down text-muted"></i>
+          </div>
+          
+          <!-- Step 4: Respond -->
+          <div class="workflow-step d-flex align-items-center mb-3">
+            <div class="workflow-number bg-danger text-white rounded-circle d-flex align-items-center justify-content-center me-3" style="width: 40px; height: 40px; flex-shrink: 0;">
+              <strong>4</strong>
+            </div>
+            <div class="flex-grow-1">
+              <div class="d-flex align-items-center mb-1">
+                <i class="fas fa-exclamation-triangle text-danger me-2"></i>
+                <strong>Respond</strong>
+              </div>
+              <small class="text-muted">Flag high-risk devices, quarantine threats, create incident tickets, and execute mitigation plans</small>
+            </div>
+          </div>
+          
+          <div class="text-center mb-3">
+            <i class="fas fa-arrow-down text-muted"></i>
+          </div>
+          
+          <!-- Step 5: Recover -->
+          <div class="workflow-step d-flex align-items-center mb-3">
+            <div class="workflow-number bg-info text-white rounded-circle d-flex align-items-center justify-content-center me-3" style="width: 40px; height: 40px; flex-shrink: 0;">
+              <strong>5</strong>
+            </div>
+            <div class="flex-grow-1">
+              <div class="d-flex align-items-center mb-1">
+                <i class="fas fa-redo text-info me-2"></i>
+                <strong>Recover</strong>
+              </div>
+              <small class="text-muted">Restore device operations, apply patches/hardening playbooks, and document lessons learned</small>
+            </div>
+          </div>
+          
+          <div class="text-center mb-3">
+            <i class="fas fa-arrow-down text-muted"></i>
+          </div>
+          
+          <!-- Step 6: Report -->
+          <div class="workflow-step d-flex align-items-center">
+            <div class="workflow-number bg-secondary text-white rounded-circle d-flex align-items-center justify-content-center me-3" style="width: 40px; height: 40px; flex-shrink: 0;">
+              <strong>6</strong>
+            </div>
+            <div class="flex-grow-1">
+              <div class="d-flex align-items-center mb-1">
+                <i class="fas fa-chart-bar text-secondary me-2"></i>
+                <strong>Report</strong>
+              </div>
+              <small class="text-muted">Generate comprehensive NIST CSF compliance reports with risk scores and export as PDF</small>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Real-Time Scan Status Section -->
+<div class="row mb-4">
+  <div class="col-12">
+    <div class="card border-0 shadow-sm" id="scanStatusCard" style="display: none;">
+      <div class="card-body">
+        <div class="d-flex align-items-center justify-content-between mb-3">
+          <div class="d-flex align-items-center">
+            <div class="spinner-border text-primary me-3" role="status" id="scanSpinner">
+              <span class="visually-hidden">Loading...</span>
+            </div>
+            <div>
+              <h5 class="mb-0" id="scanTitle">Background Scan Active</h5>
+              <p class="text-muted mb-0 small" id="scanPhase">Initializing...</p>
+            </div>
+          </div>
+          <div class="text-end">
+            <span class="badge bg-primary" id="scanStatus">RUNNING</span>
+            <div class="mt-1">
+              <small class="text-muted" id="scanTimer">Elapsed: 0s</small>
+            </div>
+          </div>
+        </div>
+        
+        <!-- Progress Bar -->
+        <div class="mb-2">
+          <div class="d-flex justify-content-between align-items-center mb-1">
+            <small class="text-muted" id="progressLabel">Overall Progress</small>
+            <small class="text-muted"><strong id="progressPercent">0%</strong></small>
+          </div>
+          <div class="progress" style="height: 20px;">
+            <div class="progress-bar progress-bar-striped progress-bar-animated bg-primary" 
+                 role="progressbar" 
+                 id="scanProgressBar" 
+                 style="width: 0%"
+                 aria-valuenow="0" 
+                 aria-valuemin="0" 
+                 aria-valuemax="100">
+              <span id="progressText">0%</span>
+            </div>
+          </div>
+        </div>
+        
+        <!-- Detailed Status -->
+        <div class="row mt-3 g-2" id="scanDetails">
+          <div class="col-md-3">
+            <div class="p-2 bg-light rounded">
+              <small class="text-muted d-block">Devices Found</small>
+              <strong id="devicesFound">0</strong>
+            </div>
+          </div>
+          <div class="col-md-3">
+            <div class="p-2 bg-light rounded">
+              <small class="text-muted d-block">Current Target</small>
+              <strong id="currentTarget" class="small">-</strong>
+            </div>
+          </div>
+          <div class="col-md-3">
+            <div class="p-2 bg-light rounded">
+              <small class="text-muted d-block">Vulnerabilities</small>
+              <strong id="vulnsFound" class="text-danger">0</strong>
+            </div>
+          </div>
+          <div class="col-md-3">
+            <div class="p-2 bg-light rounded">
+              <small class="text-muted d-block">Status</small>
+              <strong id="statusMessage" class="small">Starting...</strong>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    
+    <!-- Idle Status Card -->
+    <div class="card border-0 shadow-sm bg-light" id="idleStatusCard">
+      <div class="card-body py-3">
+        <div class="d-flex align-items-center justify-content-between">
+          <div class="d-flex align-items-center">
+            <i class="fas fa-check-circle text-success fa-2x me-3"></i>
+            <div>
+              <h6 class="mb-0">System Status: Idle</h6>
+              <p class="text-muted mb-0 small">No background scans running. Ready to start new scans.</p>
+            </div>
+          </div>
+          <span class="badge bg-success">IDLE</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- Stats Overview -->
 <div class="row mb-4">
   <div class="col-md-3">
@@ -90,7 +354,7 @@
   <h3 class="section-title">NIST Cybersecurity Framework</h3>
   <div class="row">
     <div class="col-md-4 mb-4">
-      <a href="{{ url_for('identify') }}" class="card-link">
+      <div class="card-link">
         <div class="card framework-card border-start border-primary border-4">
           <div class="card-body">
             <div class="card-icon text-primary">
@@ -100,23 +364,14 @@
             <p class="card-text">
               Asset Management, Business Environment, Governance
             </p>
-            <div class="d-flex justify-content-between align-items-center mt-3">
-              <div class="progress flex-grow-1 me-2 progress-thin">
-                <div
-                  class="progress-bar bg-primary"
-                  role="progressbar"
-                  style="width: 85%"
-                ></div>
-              </div>
-              <span class="text-muted small">85%</span>
-            </div>
-            <div class="btn btn-outline-primary btn-sm mt-3">View Details</div>
+            <p class="text-muted small mt-2">NIST Focus: Establish asset inventory and risk context.</p>
+            <a href="https://nvlpubs.nist.gov/nistpubs/ir/2019/NIST.IR.8228.pdf" target="_blank" rel="noopener" class="btn btn-outline-primary btn-sm mt-3">View Details</a>
           </div>
         </div>
-      </a>
+      </div>
     </div>
     <div class="col-md-4 mb-4">
-      <a href="{{ url_for('protect') }}" class="card-link">
+      <div class="card-link">
         <div class="card framework-card border-start border-success border-4">
           <div class="card-body">
             <div class="card-icon text-success">
@@ -126,23 +381,14 @@
             <p class="card-text">
               Access Control, Awareness Training, Data Security
             </p>
-            <div class="d-flex justify-content-between align-items-center mt-3">
-              <div class="progress flex-grow-1 me-2 progress-thin">
-                <div
-                  class="progress-bar bg-success"
-                  role="progressbar"
-                  style="width: 78%"
-                ></div>
-              </div>
-              <span class="text-muted small">78%</span>
-            </div>
-            <div class="btn btn-outline-success btn-sm mt-3">View Details</div>
+            <p class="text-muted small mt-2">NIST Focus: Implement safeguards and access controls.</p>
+            <a href="https://nvlpubs.nist.gov/nistpubs/ir/2020/NIST.IR.8259A.pdf" target="_blank" rel="noopener" class="btn btn-outline-success btn-sm mt-3">View Details</a>
           </div>
         </div>
-      </a>
+      </div>
     </div>
     <div class="col-md-4 mb-4">
-      <a href="{{ url_for('detect') }}" class="card-link">
+      <div class="card-link">
         <div class="card framework-card border-start border-warning border-4">
           <div class="card-body">
             <div class="card-icon text-warning">
@@ -152,23 +398,14 @@
             <p class="card-text">
               Anomalies and Events, Security Continuous Monitoring
             </p>
-            <div class="d-flex justify-content-between align-items-center mt-3">
-              <div class="progress flex-grow-1 me-2 progress-thin">
-                <div
-                  class="progress-bar bg-warning"
-                  role="progressbar"
-                  style="width: 65%"
-                ></div>
-              </div>
-              <span class="text-muted small">65%</span>
-            </div>
-            <div class="btn btn-outline-warning btn-sm mt-3">View Details</div>
+            <p class="text-muted small mt-2">NIST Focus: Monitor and detect cybersecurity events.</p>
+            <a href="https://www.nist.gov/cyberframework/online-learning/detect" target="_blank" rel="noopener" class="btn btn-outline-warning btn-sm mt-3">View Details</a>
           </div>
         </div>
-      </a>
+      </div>
     </div>
     <div class="col-md-4 mb-4">
-      <a href="{{ url_for('respond') }}" class="card-link">
+      <div class="card-link">
         <div class="card framework-card border-start border-danger border-4">
           <div class="card-body">
             <div class="card-icon text-danger">
@@ -178,23 +415,14 @@
             <p class="card-text">
               Response Planning, Communications, Analysis, Mitigation
             </p>
-            <div class="d-flex justify-content-between align-items-center mt-3">
-              <div class="progress flex-grow-1 me-2 progress-thin">
-                <div
-                  class="progress-bar bg-danger"
-                  role="progressbar"
-                  style="width: 72%"
-                ></div>
-              </div>
-              <span class="text-muted small">72%</span>
-            </div>
-            <div class="btn btn-outline-danger btn-sm mt-3">View Details</div>
+            <p class="text-muted small mt-2">NIST Focus: Analyze, contain, and mitigate incidents.</p>
+            <a href="https://www.nist.gov/cyberframework/online-learning/respond" target="_blank" rel="noopener" class="btn btn-outline-danger btn-sm mt-3">View Details</a>
           </div>
         </div>
-      </a>
+      </div>
     </div>
     <div class="col-md-4 mb-4">
-      <a href="{{ url_for('recover') }}" class="card-link">
+      <div class="card-link">
         <div class="card framework-card border-start border-info border-4">
           <div class="card-body">
             <div class="card-icon text-info">
@@ -204,23 +432,14 @@
             <p class="card-text">
               Recovery Planning, Improvements, Communications
             </p>
-            <div class="d-flex justify-content-between align-items-center mt-3">
-              <div class="progress flex-grow-1 me-2 progress-thin">
-                <div
-                  class="progress-bar bg-info"
-                  role="progressbar"
-                  style="width: 80%"
-                ></div>
-              </div>
-              <span class="text-muted small">80%</span>
-            </div>
-            <div class="btn btn-outline-info btn-sm mt-3">View Details</div>
+            <p class="text-muted small mt-2">NIST Focus: Restore services and strengthen resilience.</p>
+            <a href="https://www.nist.gov/cyberframework/online-learning/recover" target="_blank" rel="noopener" class="btn btn-outline-success btn-sm mt-3">View Details</a>
           </div>
         </div>
-      </a>
+      </div>
     </div>
     <div class="col-md-4 mb-4">
-      <a href="{{ url_for('report') }}" class="card-link">
+      <div class="card-link">
         <div class="card framework-card border-start border-secondary border-4">
           <div class="card-body">
             <div class="card-icon text-secondary">
@@ -230,22 +449,11 @@
             <p class="card-text">
               Comprehensive Analysis, Compliance Reporting, Trends
             </p>
-            <div class="d-flex justify-content-between align-items-center mt-3">
-              <div class="progress flex-grow-1 me-2 progress-thin">
-                <div
-                  class="progress-bar bg-secondary"
-                  role="progressbar"
-                  style="width: 90%"
-                ></div>
-              </div>
-              <span class="text-muted small">90%</span>
-            </div>
-            <div class="btn btn-outline-secondary btn-sm mt-3">
-              View Details
-            </div>
+            <p class="text-muted small mt-2">NIST Focus: Communicate posture, metrics, and compliance.</p>
+            <a href="https://csrc.nist.gov/publications/detail/sp/800-213/final" target="_blank" rel="noopener" class="btn btn-outline-secondary btn-sm mt-3">View Details</a>
           </div>
         </div>
-      </a>
+      </div>
     </div>
   </div>
 </div>
@@ -286,4 +494,100 @@
     </div>
   </div>
 </div>
+
+<script>
+// Real-time scan status monitoring
+let scanStatusInterval = null;
+let scanStartTime = null;
+
+function updateScanStatus() {
+  fetch('/api/scan-status')
+    .then(response => response.json())
+    .then(data => {
+      const scanCard = document.getElementById('scanStatusCard');
+      const idleCard = document.getElementById('idleStatusCard');
+      
+      if (data.is_scanning) {
+        scanCard.style.display = 'block';
+        idleCard.style.display = 'none';
+        
+        document.getElementById('scanTitle').textContent = data.scan_type || 'Background Scan Active';
+        document.getElementById('scanPhase').textContent = data.phase || 'Processing...';
+        
+        const statusBadge = document.getElementById('scanStatus');
+        statusBadge.textContent = data.status || 'RUNNING';
+        statusBadge.className = 'badge ' + (data.status === 'COMPLETED' ? 'bg-success' : 'bg-primary');
+        
+        const progress = data.progress || 0;
+        document.getElementById('progressPercent').textContent = progress + '%';
+        document.getElementById('progressText').textContent = progress + '%';
+        const progressBar = document.getElementById('scanProgressBar');
+        progressBar.style.width = progress + '%';
+        progressBar.setAttribute('aria-valuenow', progress);
+        
+        if (progress === 100) {
+          progressBar.classList.remove('bg-primary');
+          progressBar.classList.add('bg-success');
+        } else {
+          progressBar.classList.remove('bg-success');
+          progressBar.classList.add('bg-primary');
+        }
+        
+        if (scanStartTime === null && data.started_at) {
+          scanStartTime = new Date(data.started_at);
+        }
+        if (scanStartTime) {
+          const elapsed = Math.floor((new Date() - scanStartTime) / 1000);
+          document.getElementById('scanTimer').textContent = `Elapsed: ${formatTime(elapsed)}`;
+        }
+        
+        document.getElementById('devicesFound').textContent = data.devices_found || 0;
+        document.getElementById('currentTarget').textContent = data.current_target || '-';
+        document.getElementById('vulnsFound').textContent = data.vulnerabilities_found || 0;
+        document.getElementById('statusMessage').textContent = data.message || 'Running...';
+        
+        const spinner = document.getElementById('scanSpinner');
+        if (data.status === 'COMPLETED') {
+          spinner.style.display = 'none';
+        } else {
+          spinner.style.display = 'block';
+        }
+        
+      } else {
+        scanCard.style.display = 'none';
+        idleCard.style.display = 'block';
+        scanStartTime = null;
+      }
+    })
+    .catch(error => {
+      console.error('Error fetching scan status:', error);
+    });
+}
+
+function formatTime(seconds) {
+  const hrs = Math.floor(seconds / 3600);
+  const mins = Math.floor((seconds % 3600) / 60);
+  const secs = seconds % 60;
+  
+  if (hrs > 0) {
+    return `${hrs}h ${mins}m ${secs}s`;
+  } else if (mins > 0) {
+    return `${mins}m ${secs}s`;
+  } else {
+    return `${secs}s`;
+  }
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+  updateScanStatus();
+  scanStatusInterval = setInterval(updateScanStatus, 2000);
+});
+
+window.addEventListener('beforeunload', function() {
+  if (scanStatusInterval) {
+    clearInterval(scanStatusInterval);
+  }
+});
+</script>
+
 {% endblock %}

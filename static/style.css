@@ -140,6 +140,13 @@ body {
     margin-top: auto;
 }
 
+/* Footer link hover: LinkedIn blue for member profiles */
+.footer a.link-light:hover,
+.footer a.link-light:focus {
+    color: #0A66C2 !important; /* LinkedIn brand blue */
+    text-decoration: underline;
+}
+
 .table th {
     border-top: none;
     font-weight: 600;

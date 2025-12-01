@@ -1,469 +1,1302 @@
 {% extends 'base.html' %}
-{% block title %}NIST Cybersecurity Framework Report - IoT NIST Monitor{% endblock %}
+{% block title %}NIST Cybersecurity Framework Report{% endblock %}
 {% block content %}
 <style>
   @media print {
-    .no-print, nav, footer { display: none !important; }
+    .no-print, nav, footer, .navbar { display: none !important; }
     body { background: white !important; }
     .card { border: 1px solid #ddd !important; page-break-inside: avoid; }
+    .report-header { background: #2c3e50 !important; -webkit-print-color-adjust: exact; }
   }
-  .report-header { background: linear-gradient(135deg, #2c3e50, #3498db); color: white; padding: 2rem; border-radius: 8px; margin-bottom: 2rem; }
-  .function-section { margin-bottom: 2rem; page-break-inside: avoid; }
-  .compliance-badge { display: inline-block; padding: 0.25rem 0.75rem; border-radius: 4px; font-size: 0.85rem; font-weight: 600; }
+  
+  #pdf-loading {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    background: rgba(0,0,0,0.8);
+    color: white;
+    padding: 2rem 3rem;
+    border-radius: 8px;
+    z-index: 9999;
+    display: none;
+  }
+  
+  .report-header {
+    background: linear-gradient(135deg, #2c3e50, #3498db);
+    color: white;
+    padding: 2rem;
+    border-radius: 8px;
+    margin-bottom: 2rem;
+  }
+  
+  .function-section {
+    margin-bottom: 2rem;
+    page-break-inside: avoid;
+  }
+  
+  .compliance-badge {
+    display: inline-block;
+    padding: 0.35rem 1rem;
+    border-radius: 4px;
+    font-size: 0.9rem;
+    font-weight: 600;
+  }
+  
   .compliance-high { background: #d4edda; color: #155724; }
   .compliance-medium { background: #fff3cd; color: #856404; }
   .compliance-low { background: #f8d7da; color: #721c24; }
-  .metric-card { border-left: 4px solid #3498db; }
-  .metric-value { font-size: 2rem; font-weight: bold; color: #2c3e50; }
-  .iso-mapping { background: #f8f9fa; padding: 1rem; border-radius: 4px; font-size: 0.9rem; }
-  table.report-table { font-size: 0.9rem; }
-  table.report-table th { background: #e9ecef; font-weight: 600; }
+  
+  .metric-card {
+    border-left: 4px solid #3498db;
+    transition: all 0.3s ease;
+  }
+  
+  .metric-card:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+  }
+  
+  .metric-value {
+    font-size: 2.5rem;
+    font-weight: bold;
+    color: #2c3e50;
+  }
+  
+  .iso-mapping {
+    background: #f8f9fa;
+    padding: 1rem;
+    border-radius: 4px;
+    font-size: 0.9rem;
+    border-left: 4px solid #6c757d;
+  }
+  
+  table.report-table {
+    font-size: 0.9rem;
+  }
+  
+  table.report-table th {
+    background: #e9ecef;
+    font-weight: 600;
+  }
+  
+  .nist-category {
+    background: #e7f3ff;
+    padding: 0.5rem 1rem;
+    border-radius: 4px;
+    font-weight: 600;
+    color: #0066cc;
+  }
+  
+  .progress {
+    height: 25px;
+  }
+  
+  .progress-bar {
+    font-weight: 600;
+  }
+  
+  .device-type-badge {
+    margin: 0.25rem;
+    padding: 0.4rem 0.8rem;
+  }
 </style>
 
-<div class="no-print mb-3">
-  <button onclick="window.print()" class="btn btn-primary"><i class="fas fa-print me-2"></i>Print Report</button>
-  <a href="{{ url_for('download_report_pdf') }}" class="btn btn-success"><i class="fas fa-file-pdf me-2"></i>Download PDF</a>
-  <a href="{{ url_for('index') }}" class="btn btn-outline-secondary"><i class="fas fa-arrow-left me-2"></i>Back to Dashboard</a>
+<div id="pdf-loading">
+  <i class="fas fa-spinner fa-spin fa-2x mb-2"></i>
+  <div>Generating PDF...</div>
 </div>
 
+<div class="no-print mb-3">
+  <button onclick="window.print()" class="btn btn-primary">
+    <i class="fas fa-print me-2"></i>Print Report
+  </button>
+  <button onclick="downloadPDF()" class="btn btn-success" id="pdfBtn">
+    <i class="fas fa-file-pdf me-2"></i>Download PDF
+  </button>
+  <a href="{{ url_for('index') }}" class="btn btn-outline-secondary">
+    <i class="fas fa-arrow-left me-2"></i>Back to Dashboard
+  </a>
+</div>
+
+<!-- Report Header -->
 <div class="report-header text-center">
-  <h1 class="mb-2"><i class="fas fa-shield-alt me-3"></i>IoT Security Compliance Report</h1>
-  <h4 class="mb-3">NIST Cybersecurity Framework & ISO 27001 Assessment</h4>
+  <h1 class="mb-2">
+    <i class="fas fa-shield-alt me-3"></i>IoT Security Compliance Report
+  </h1>
+  <h4 class="mb-3">NIST Cybersecurity Framework Assessment</h4>
   <p class="mb-1"><strong>Report Generated:</strong> {{ report_data.timestamp if report_data else 'N/A' }}</p>
   <p class="mb-0"><strong>Organization:</strong> {{ report_data.org_name if report_data else 'IoT NIST Monitor' }}</p>
 </div>
 
+{% if report_data %}
 <!-- Executive Summary -->
 <div class="card function-section">
   <div class="card-header bg-dark text-white">
     <h5 class="mb-0"><i class="fas fa-chart-line me-2"></i>Executive Summary</h5>
   </div>
   <div class="card-body">
-    <div class="row g-3">
+    <div class="row g-3 mb-4">
       <div class="col-md-3">
         <div class="card metric-card">
           <div class="card-body text-center">
-            <div class="metric-value text-primary">{{ report_data.total_devices if report_data else 0 }}</div>
-            <div class="text-muted">Total Assets</div>
+            <div class="metric-value text-primary">{{ report_data.total_devices }}</div>
+            <div class="text-muted">Total IoT Assets</div>
+            <small class="text-muted">
+              ({{ report_data.network_devices }} Network + {{ report_data.bluetooth_devices }} Bluetooth)
+            </small>
           </div>
         </div>
       </div>
       <div class="col-md-3">
         <div class="card metric-card">
           <div class="card-body text-center">
-            <div class="metric-value text-danger">{{ report_data.critical_issues if report_data else 0 }}</div>
+            <div class="metric-value text-danger">{{ report_data.critical_issues }}</div>
             <div class="text-muted">Critical Issues</div>
+            <small class="text-muted">{{ report_data.total_cves }} Total CVEs</small>
           </div>
         </div>
       </div>
       <div class="col-md-3">
         <div class="card metric-card">
           <div class="card-body text-center">
-            <div class="metric-value text-warning">{{ report_data.open_incidents if report_data else 0 }}</div>
-            <div class="text-muted">Open Incidents</div>
+            <div class="metric-value text-warning">{{ report_data.total_open_ports }}</div>
+            <div class="text-muted">Open Ports</div>
+            <small class="text-muted">Attack Surface</small>
           </div>
         </div>
       </div>
       <div class="col-md-3">
         <div class="card metric-card">
           <div class="card-body text-center">
-            <div class="metric-value text-success">{{ report_data.compliance_score if report_data else 0 }}%</div>
-            <div class="text-muted">Compliance Score</div>
+            <div class="metric-value text-success">{{ report_data.compliance_score }}%</div>
+            <div class="text-muted">Overall Compliance</div>
+            <small class="text-muted">NIST CSF Score</small>
           </div>
         </div>
       </div>
     </div>
+    
     <hr>
-    <p><strong>Overall Assessment:</strong> {{ report_data.summary if report_data else 'No assessment data available. Please complete scans across all NIST functions.' }}</p>
-    <div class="iso-mapping">
-      <strong>ISO 27001 Mapping:</strong> This report addresses controls from A.8 (Asset Management), A.12 (Operations Security), A.16 (Information Security Incident Management), and A.17 (Business Continuity).
+    
+    <h6><strong>Assessment Summary:</strong></h6>
+    <p>{{ report_data.summary }}</p>
+    
+    <div class="iso-mapping mt-3">
+      <strong><i class="fas fa-certificate me-2"></i>ISO 27001 Mapping:</strong> 
+      This report addresses controls from A.8 (Asset Management), A.12 (Operations Security), 
+      A.16 (Information Security Incident Management), and A.17 (Business Continuity Management).
     </div>
   </div>
 </div>
 
-<!-- IDENTIFY Function -->
+<!-- NIST Function: IDENTIFY -->
 <div class="card function-section">
   <div class="card-header" style="background: #3498db; color: white;">
     <h5 class="mb-0"><i class="fas fa-search me-2"></i>IDENTIFY (ID) - Asset Management & Risk Assessment</h5>
   </div>
   <div class="card-body">
     <div class="row mb-3">
-      <div class="col-md-6">
-        <p><strong>NIST Category:</strong> ID.AM - Asset Management</p>
-        <p><strong>ISO 27001:</strong> A.8.1 Responsibility for assets, A.8.2 Information classification</p>
+      <div class="col-md-8">
+        <p class="mb-1"><span class="nist-category">NIST Category:</span> ID.AM - Asset Management</p>
+        <p class="mb-0"><span class="nist-category">ISO 27001:</span> A.8.1 Responsibility for assets, A.8.2 Information classification</p>
       </div>
-      <div class="col-md-6 text-end">
-        <span class="compliance-badge compliance-{{ report_data.identify_compliance_level if report_data else 'low' }}">
-          {{ report_data.identify_compliance if report_data else 'Not Assessed' }}
+      <div class="col-md-4 text-end">
+        <span class="compliance-badge compliance-{{ report_data.identify_compliance_level }}">
+          {{ report_data.identify_compliance }}
         </span>
+        <div class="mt-2">
+          <div class="progress">
+            <div class="progress-bar bg-primary" role="progressbar" style="width: {{ report_data.identify_score }}%">
+              {{ report_data.identify_score }}%
+            </div>
+          </div>
+        </div>
       </div>
     </div>
     
-    <h6 class="mb-3">Discovered Assets</h6>
-    <table class="table table-sm table-hover report-table">
-      <thead>
-        <tr>
-          <th>Asset Name</th>
-          <th>Type</th>
-          <th>IP Address</th>
-          <th>MAC Address</th>
-          <th>Risk Level</th>
-          <th>Status</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% if report_data and report_data.devices %}
-          {% for device in report_data.devices %}
+    <h6 class="mt-3"><i class="fas fa-network-wired me-2"></i>Discovered Assets</h6>
+    <div class="mb-3">
+      <strong>Device Types:</strong><br>
+      {% for dtype, count in report_data.device_types.items() %}
+        <span class="badge bg-info device-type-badge">{{ dtype }}: {{ count }}</span>
+      {% endfor %}
+    </div>
+    
+    <h6 class="mt-4"><i class="fas fa-list me-2"></i>Asset Inventory (Top 10)</h6>
+    <div class="table-responsive">
+      <table class="table table-bordered table-hover report-table">
+        <thead>
           <tr>
-            <td>{{ device.name }}</td>
-            <td>{{ device.type }}</td>
-            <td>{{ device.ip or '—' }}</td>
-            <td>{{ device.mac or '—' }}</td>
-            <td><span class="badge bg-{{ device.risk_color }}">{{ device.risk_level }}</span></td>
-            <td>{{ device.status }}</td>
+            <th>Hostname</th>
+            <th>IP Address</th>
+            <th>MAC Address</th>
+            <th>Device Type</th>
+            <th>Risk Level</th>
+            <th>CVEs</th>
+            <th>Open Ports</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for device in report_data.devices[:10] %}
+          <tr>
+            <td>{{ device.hostname }}</td>
+            <td>{{ device.ip or 'N/A' }}</td>
+            <td>{{ device.mac }}</td>
+            <td>{{ device.device_type }}</td>
+            <td>
+              <span class="badge bg-{{ 'danger' if device.risk_level == 'CRITICAL' else ('warning' if device.risk_level == 'HIGH' else ('info' if device.risk_level == 'MEDIUM' else 'success')) }}">
+                {{ device.risk_level }}
+              </span>
+            </td>
+            <td>{{ device.cves|length }}</td>
+            <td>{{ device.open_ports|length }}</td>
           </tr>
           {% endfor %}
-        {% else %}
-          <tr><td colspan="6" class="text-center text-muted">No assets discovered. Run network scan from Identify page.</td></tr>
-        {% endif %}
-      </tbody>
-    </table>
+        </tbody>
+      </table>
+    </div>
     
-    <h6 class="mt-4 mb-3">Risk Register</h6>
-    <table class="table table-sm report-table">
-      <thead>
-        <tr>
-          <th>Risk ID</th>
-          <th>Description</th>
-          <th>Likelihood</th>
-          <th>Impact</th>
-          <th>Overall Risk</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% if report_data and report_data.risks %}
+    <h6 class="mt-4"><i class="fas fa-exclamation-triangle me-2"></i>Risk Register</h6>
+    <div class="table-responsive">
+      <table class="table table-bordered report-table">
+        <thead>
+          <tr>
+            <th>Risk ID</th>
+            <th>Description</th>
+            <th>Likelihood</th>
+            <th>Impact</th>
+            <th>Overall Risk</th>
+            <th>Affected Assets</th>
+          </tr>
+        </thead>
+        <tbody>
           {% for risk in report_data.risks %}
           <tr>
-            <td>{{ risk.id }}</td>
+            <td><strong>{{ risk.id }}</strong></td>
             <td>{{ risk.description }}</td>
             <td>{{ risk.likelihood }}</td>
             <td>{{ risk.impact }}</td>
             <td><span class="badge bg-{{ risk.level_color }}">{{ risk.overall }}</span></td>
+            <td><small>{{ risk.affected_devices }}</small></td>
           </tr>
           {% endfor %}
-        {% else %}
-          <tr><td colspan="5" class="text-center text-muted">No risk assessment data available.</td></tr>
-        {% endif %}
-      </tbody>
-    </table>
+        </tbody>
+      </table>
+    </div>
   </div>
 </div>
 
-<!-- PROTECT Function -->
+<!-- NIST Function: PROTECT -->
 <div class="card function-section">
   <div class="card-header" style="background: #27ae60; color: white;">
-    <h5 class="mb-0"><i class="fas fa-shield-alt me-2"></i>PROTECT (PR) - Safeguards & Security Controls</h5>
+    <h5 class="mb-0"><i class="fas fa-shield-alt me-2"></i>PROTECT (PR) - Security Controls & Safeguards</h5>
   </div>
   <div class="card-body">
     <div class="row mb-3">
-      <div class="col-md-6">
-        <p><strong>NIST Category:</strong> PR.AC - Access Control, PR.DS - Data Security</p>
-        <p><strong>ISO 27001:</strong> A.9 Access Control, A.10 Cryptography, A.12 Operations Security</p>
+      <div class="col-md-8">
+        <p class="mb-1"><span class="nist-category">NIST Category:</span> PR.AC - Access Control, PR.DS - Data Security</p>
+        <p class="mb-0"><span class="nist-category">ISO 27001:</span> A.9 Access Control, A.10 Cryptography</p>
       </div>
-      <div class="col-md-6 text-end">
-        <span class="compliance-badge compliance-{{ report_data.protect_compliance_level if report_data else 'low' }}">
-          {{ report_data.protect_compliance if report_data else 'Not Assessed' }}
+      <div class="col-md-4 text-end">
+        <span class="compliance-badge compliance-{{ report_data.protect_compliance_level }}">
+          {{ report_data.protect_compliance }}
         </span>
+        <div class="mt-2">
+          <div class="progress">
+            <div class="progress-bar bg-success" role="progressbar" style="width: {{ report_data.protect_score }}%">
+              {{ report_data.protect_score }}%
+            </div>
+          </div>
+        </div>
       </div>
     </div>
     
-    <h6 class="mb-3">Security Controls Status</h6>
-    <table class="table table-sm report-table">
-      <thead>
-        <tr>
-          <th>Control ID</th>
-          <th>Control Name</th>
-          <th>Status</th>
-          <th>Coverage</th>
-          <th>Last Verified</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% if report_data and report_data.controls %}
-          {% for control in report_data.controls %}
+    <h6><i class="fas fa-bug me-2"></i>Vulnerability Summary</h6>
+    <div class="row g-3 mb-4">
+      <div class="col-md-4">
+        <div class="alert alert-danger">
+          <strong>Critical:</strong> {{ report_data.vuln_critical }} devices
+        </div>
+      </div>
+      <div class="col-md-4">
+        <div class="alert alert-warning">
+          <strong>High:</strong> {{ report_data.vuln_high }} devices
+        </div>
+      </div>
+      <div class="col-md-4">
+        <div class="alert alert-info">
+          <strong>Medium:</strong> {{ report_data.vuln_medium }} devices
+        </div>
+      </div>
+    </div>
+    
+    {% if report_data.top_vulnerabilities %}
+    <h6 class="mt-4"><i class="fas fa-virus me-2"></i>Top Vulnerabilities (CVEs)</h6>
+    <div class="table-responsive">
+      <table class="table table-bordered report-table">
+        <thead>
           <tr>
-            <td>{{ control.id }}</td>
-            <td>{{ control.name }}</td>
-            <td><span class="badge bg-{{ control.status_color }}">{{ control.status }}</span></td>
-            <td>{{ control.coverage }}%</td>
-            <td>{{ control.verified }}</td>
+            <th>CVE ID</th>
+            <th>Affected Devices Count</th>
+            <th>Affected Devices</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for vuln in report_data.top_vulnerabilities[:10] %}
+          <tr>
+            <td><strong>{{ vuln.cve_id }}</strong></td>
+            <td><span class="badge bg-danger">{{ vuln.count }}</span></td>
+            <td><small>{{ vuln.affected_devices }}</small></td>
           </tr>
           {% endfor %}
-        {% else %}
-          <tr><td colspan="5" class="text-center text-muted">No protection controls configured.</td></tr>
-        {% endif %}
-      </tbody>
-    </table>
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
     
-    <h6 class="mt-4 mb-3">Vulnerability Summary</h6>
-    <div class="row">
-      <div class="col-md-4">
-        <div class="card border-danger">
-          <div class="card-body text-center">
-            <h3 class="text-danger">{{ report_data.vuln_critical if report_data else 0 }}</h3>
-            <p class="mb-0">Critical</p>
-          </div>
-        </div>
-      </div>
-      <div class="col-md-4">
-        <div class="card border-warning">
-          <div class="card-body text-center">
-            <h3 class="text-warning">{{ report_data.vuln_high if report_data else 0 }}</h3>
-            <p class="mb-0">High</p>
-          </div>
-        </div>
-      </div>
-      <div class="col-md-4">
-        <div class="card border-info">
-          <div class="card-body text-center">
-            <h3 class="text-info">{{ report_data.vuln_medium if report_data else 0 }}</h3>
-            <p class="mb-0">Medium</p>
-          </div>
-        </div>
-      </div>
+    <h6 class="mt-4"><i class="fas fa-cogs me-2"></i>Security Controls Status</h6>
+    <div class="table-responsive">
+      <table class="table table-bordered report-table">
+        <thead>
+          <tr>
+            <th>Control ID</th>
+            <th>Control Name</th>
+            <th>Status</th>
+            <th>Coverage</th>
+            <th>Verified Date</th>
+            <th>Details</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for control in report_data.controls %}
+          <tr>
+            <td><strong>{{ control.id }}</strong></td>
+            <td>{{ control.name }}</td>
+            <td><span class="badge bg-{{ control.status_color }}">{{ control.status }}</span></td>
+            <td>
+              <div class="progress">
+                <div class="progress-bar bg-{{ control.status_color }}" style="width: {{ control.coverage }}%">
+                  {{ control.coverage|int }}%
+                </div>
+              </div>
+            </td>
+            <td>{{ control.verified }}</td>
+            <td><small>{{ control.details }}</small></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
     </div>
   </div>
 </div>
 
-<!-- DETECT Function -->
+<!-- NIST Function: DETECT -->
 <div class="card function-section">
   <div class="card-header" style="background: #e67e22; color: white;">
-    <h5 class="mb-0"><i class="fas fa-exclamation-triangle me-2"></i>DETECT (DE) - Anomalies & Security Events</h5>
+    <h5 class="mb-0"><i class="fas fa-radar me-2"></i>DETECT (DE) - Continuous Monitoring & Detection</h5>
   </div>
   <div class="card-body">
     <div class="row mb-3">
-      <div class="col-md-6">
-        <p><strong>NIST Category:</strong> DE.AE - Anomalies and Events, DE.CM - Continuous Monitoring</p>
-        <p><strong>ISO 27001:</strong> A.12.4 Logging and monitoring, A.16.1 Incident detection</p>
+      <div class="col-md-8">
+        <p class="mb-1"><span class="nist-category">NIST Category:</span> DE.CM - Security Continuous Monitoring</p>
+        <p class="mb-0"><span class="nist-category">ISO 27001:</span> A.12.4 Logging and monitoring</p>
       </div>
-      <div class="col-md-6 text-end">
-        <span class="compliance-badge compliance-{{ report_data.detect_compliance_level if report_data else 'low' }}">
-          {{ report_data.detect_compliance if report_data else 'Not Assessed' }}
+      <div class="col-md-4 text-end">
+        <span class="compliance-badge compliance-{{ report_data.detect_compliance_level }}">
+          {{ report_data.detect_compliance }}
         </span>
+        <div class="mt-2">
+          <div class="progress">
+            <div class="progress-bar bg-warning" role="progressbar" style="width: {{ report_data.detect_score }}%">
+              {{ report_data.detect_score }}%
+            </div>
+          </div>
+        </div>
       </div>
     </div>
     
-    <h6 class="mb-3">Security Events (Last 30 Days)</h6>
-    <table class="table table-sm report-table">
-      <thead>
-        <tr>
-          <th>Timestamp</th>
-          <th>Event Type</th>
-          <th>Source</th>
-          <th>Severity</th>
-          <th>Description</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% if report_data and report_data.events %}
+    <h6><i class="fas fa-chart-bar me-2"></i>Detection Metrics</h6>
+    <div class="row g-3 mb-4">
+      <div class="col-md-4">
+        <div class="card">
+          <div class="card-body text-center">
+            <h4 class="text-success">{{ report_data.scanned_devices }}</h4>
+            <p class="mb-0">Devices Scanned</p>
+          </div>
+        </div>
+      </div>
+      <div class="col-md-4">
+        <div class="card">
+          <div class="card-body text-center">
+            <h4 class="text-warning">{{ report_data.total_anomalies }}</h4>
+            <p class="mb-0">Anomalies Detected</p>
+          </div>
+        </div>
+      </div>
+      <div class="col-md-4">
+        <div class="card">
+          <div class="card-body text-center">
+            <h4 class="text-info">{{ report_data.mttd }}</h4>
+            <p class="mb-0">Mean Time to Detect</p>
+          </div>
+        </div>
+      </div>
+    </div>
+    
+    <h6 class="mt-4"><i class="fas fa-bell me-2"></i>Recent Security Events</h6>
+    <div class="table-responsive">
+      <table class="table table-bordered report-table">
+        <thead>
+          <tr>
+            <th>Timestamp</th>
+            <th>Event Type</th>
+            <th>Severity</th>
+            <th>Device</th>
+            <th>Description</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
           {% for event in report_data.events %}
           <tr>
             <td>{{ event.timestamp }}</td>
             <td>{{ event.type }}</td>
-            <td>{{ event.source }}</td>
-            <td><span class="badge bg-{{ event.severity_color }}">{{ event.severity }}</span></td>
+            <td><span class="badge bg-{{ 'danger' if event.severity == 'CRITICAL' else ('warning' if event.severity == 'HIGH' else 'info') }}">{{ event.severity }}</span></td>
+            <td>{{ event.device }}</td>
             <td>{{ event.description }}</td>
+            <td><span class="badge bg-{{ 'success' if event.status == 'Resolved' else 'warning' }}">{{ event.status }}</span></td>
           </tr>
           {% endfor %}
-        {% else %}
-          <tr><td colspan="5" class="text-center text-muted">No security events detected.</td></tr>
-        {% endif %}
-      </tbody>
-    </table>
-    
-    <h6 class="mt-4 mb-3">Anomaly Detection Summary</h6>
-    <p><strong>Total Anomalies Detected:</strong> {{ report_data.total_anomalies if report_data else 0 }}</p>
-    <p><strong>Mean Time to Detect (MTTD):</strong> {{ report_data.mttd if report_data else 'N/A' }}</p>
+        </tbody>
+      </table>
+    </div>
   </div>
 </div>
 
-<!-- RESPOND Function -->
+<!-- NIST Function: RESPOND -->
 <div class="card function-section">
-  <div class="card-header" style="background: #e74c3c; color: white;">
-    <h5 class="mb-0"><i class="fas fa-ambulance me-2"></i>RESPOND (RS) - Incident Response & Mitigation</h5>
+  <div class="card-header" style="background: #c0392b; color: white;">
+    <h5 class="mb-0"><i class="fas fa-ambulance me-2"></i>RESPOND (RS) - Incident Response & Management</h5>
   </div>
   <div class="card-body">
     <div class="row mb-3">
-      <div class="col-md-6">
-        <p><strong>NIST Category:</strong> RS.RP - Response Planning, RS.MI - Mitigation</p>
-        <p><strong>ISO 27001:</strong> A.16.1 Management of information security incidents and improvements</p>
+      <div class="col-md-8">
+        <p class="mb-1"><span class="nist-category">NIST Category:</span> RS.RP - Response Planning, RS.AN - Analysis</p>
+        <p class="mb-0"><span class="nist-category">ISO 27001:</span> A.16 Information security incident management</p>
       </div>
-      <div class="col-md-6 text-end">
-        <span class="compliance-badge compliance-{{ report_data.respond_compliance_level if report_data else 'low' }}">
-          {{ report_data.respond_compliance if report_data else 'Not Assessed' }}
+      <div class="col-md-4 text-end">
+        <span class="compliance-badge compliance-{{ report_data.respond_compliance_level }}">
+          {{ report_data.respond_compliance }}
         </span>
+        <div class="mt-2">
+          <div class="progress">
+            <div class="progress-bar bg-danger" role="progressbar" style="width: {{ report_data.respond_score }}%">
+              {{ report_data.respond_score }}%
+            </div>
+          </div>
+        </div>
       </div>
     </div>
     
-    <h6 class="mb-3">Incident Register</h6>
-    <table class="table table-sm report-table">
-      <thead>
-        <tr>
-          <th>Incident ID</th>
-          <th>Type</th>
-          <th>Severity</th>
-          <th>Status</th>
-          <th>Opened</th>
-          <th>Resolved</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% if report_data and report_data.incidents %}
+    <h6><i class="fas fa-tachometer-alt me-2"></i>Response Metrics</h6>
+    <div class="row g-3 mb-4">
+      <div class="col-md-4">
+        <div class="card">
+          <div class="card-body text-center">
+            <h4 class="text-danger">{{ report_data.at_risk_devices }}</h4>
+            <p class="mb-0">Devices At Risk</p>
+          </div>
+        </div>
+      </div>
+      <div class="col-md-4">
+        <div class="card">
+          <div class="card-body text-center">
+            <h4 class="text-warning">{{ report_data.mttr }}</h4>
+            <p class="mb-0">Mean Time to Respond</p>
+          </div>
+        </div>
+      </div>
+      <div class="col-md-4">
+        <div class="card">
+          <div class="card-body text-center">
+            <h4 class="text-success">{{ report_data.closure_rate }}%</h4>
+            <p class="mb-0">Incident Closure Rate</p>
+          </div>
+        </div>
+      </div>
+    </div>
+    
+    {% if report_data.incidents %}
+    <h6 class="mt-4"><i class="fas fa-fire me-2"></i>Active Incidents</h6>
+    <div class="table-responsive">
+      <table class="table table-bordered report-table">
+        <thead>
+          <tr>
+            <th>Incident ID</th>
+            <th>Title</th>
+            <th>Severity</th>
+            <th>Device</th>
+            <th>Detected</th>
+            <th>Status</th>
+            <th>Description</th>
+          </tr>
+        </thead>
+        <tbody>
           {% for incident in report_data.incidents %}
           <tr>
-            <td>{{ incident.id }}</td>
-            <td>{{ incident.type }}</td>
-            <td><span class="badge bg-{{ incident.severity_color }}">{{ incident.severity }}</span></td>
-            <td><span class="badge bg-{{ incident.status_color }}">{{ incident.status }}</span></td>
-            <td>{{ incident.opened }}</td>
-            <td>{{ incident.resolved or '—' }}</td>
+            <td><strong>{{ incident.id }}</strong></td>
+            <td>{{ incident.title }}</td>
+            <td><span class="badge bg-{{ 'danger' if incident.severity == 'Critical' else 'warning' }}">{{ incident.severity }}</span></td>
+            <td>{{ incident.device }}</td>
+            <td>{{ incident.detected }}</td>
+            <td><span class="badge bg-{{ 'warning' if incident.status == 'Open' else 'info' }}">{{ incident.status }}</span></td>
+            <td><small>{{ incident.description }}</small></td>
           </tr>
           {% endfor %}
-        {% else %}
-          <tr><td colspan="6" class="text-center text-muted">No incidents recorded.</td></tr>
-        {% endif %}
-      </tbody>
-    </table>
-    
-    <h6 class="mt-4 mb-3">Response Metrics</h6>
-    <p><strong>Mean Time to Respond (MTTR):</strong> {{ report_data.mttr if report_data else 'N/A' }}</p>
-    <p><strong>Incident Closure Rate:</strong> {{ report_data.closure_rate if report_data else 0 }}%</p>
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
   </div>
 </div>
 
-<!-- RECOVER Function -->
+<!-- NIST Function: RECOVER -->
 <div class="card function-section">
-  <div class="card-header" style="background: #9b59b6; color: white;">
-    <h5 class="mb-0"><i class="fas fa-redo me-2"></i>RECOVER (RC) - Resilience & Business Continuity</h5>
+  <div class="card-header" style="background: #8e44ad; color: white;">
+    <h5 class="mb-0"><i class="fas fa-redo me-2"></i>RECOVER (RC) - Recovery Planning & Resilience</h5>
   </div>
   <div class="card-body">
     <div class="row mb-3">
-      <div class="col-md-6">
-        <p><strong>NIST Category:</strong> RC.RP - Recovery Planning, RC.IM - Improvements</p>
-        <p><strong>ISO 27001:</strong> A.17 Business continuity management, A.17.1 Information security continuity</p>
+      <div class="col-md-8">
+        <p class="mb-1"><span class="nist-category">NIST Category:</span> RC.RP - Recovery Planning</p>
+        <p class="mb-0"><span class="nist-category">ISO 27001:</span> A.17 Business continuity management</p>
       </div>
-      <div class="col-md-6 text-end">
-        <span class="compliance-badge compliance-{{ report_data.recover_compliance_level if report_data else 'low' }}">
-          {{ report_data.recover_compliance if report_data else 'Not Assessed' }}
+      <div class="col-md-4 text-end">
+        <span class="compliance-badge compliance-{{ report_data.recover_compliance_level }}">
+          {{ report_data.recover_compliance }}
         </span>
+        <div class="mt-2">
+          <div class="progress">
+            <div class="progress-bar" style="width: {{ report_data.recover_score }}%; background: #8e44ad;">
+              {{ report_data.recover_score }}%
+            </div>
+          </div>
+        </div>
       </div>
     </div>
     
-    <h6 class="mb-3">Recovery Capabilities</h6>
-    <table class="table table-sm report-table">
-      <thead>
-        <tr>
-          <th>Capability</th>
-          <th>Status</th>
-          <th>RTO</th>
-          <th>RPO</th>
-          <th>Last Tested</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% if report_data and report_data.recovery %}
-          {% for item in report_data.recovery %}
+    <h6><i class="fas fa-save me-2"></i>Recovery Capabilities</h6>
+    <div class="table-responsive">
+      <table class="table table-bordered report-table">
+        <thead>
           <tr>
-            <td>{{ item.capability }}</td>
-            <td><span class="badge bg-{{ item.status_color }}">{{ item.status }}</span></td>
-            <td>{{ item.rto }}</td>
-            <td>{{ item.rpo }}</td>
-            <td>{{ item.tested }}</td>
+            <th>Capability</th>
+            <th>Status</th>
+            <th>RTO</th>
+            <th>RPO</th>
+            <th>Last Tested</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for cap in report_data.recovery %}
+          <tr>
+            <td><strong>{{ cap.capability }}</strong></td>
+            <td><span class="badge bg-{{ cap.status_color }}">{{ cap.status }}</span></td>
+            <td>{{ cap.rto }}</td>
+            <td>{{ cap.rpo }}</td>
+            <td>{{ cap.tested }}</td>
           </tr>
           {% endfor %}
-        {% else %}
-          <tr><td colspan="5" class="text-center text-muted">No recovery plans configured.</td></tr>
-        {% endif %}
-      </tbody>
-    </table>
-    
-    <h6 class="mt-4 mb-3">Business Continuity Status</h6>
-    <p><strong>Backup Success Rate:</strong> {{ report_data.backup_success if report_data else 0 }}%</p>
-    <p><strong>Recovery Time Objective (RTO):</strong> {{ report_data.rto if report_data else 'Not Defined' }}</p>
-    <p><strong>Recovery Point Objective (RPO):</strong> {{ report_data.rpo if report_data else 'Not Defined' }}</p>
+        </tbody>
+      </table>
+    </div>
   </div>
 </div>
 
-<!-- Compliance Summary -->
+<!-- Recommendations -->
 <div class="card function-section">
   <div class="card-header bg-info text-white">
-    <h5 class="mb-0"><i class="fas fa-check-circle me-2"></i>Compliance & Recommendations</h5>
+    <h5 class="mb-0"><i class="fas fa-lightbulb me-2"></i>Security Recommendations</h5>
   </div>
   <div class="card-body">
-    <h6 class="mb-3">NIST CSF Compliance Overview</h6>
-    <div class="row mb-4">
-      <div class="col-md-2">
-        <div class="text-center">
-          <div class="h4 text-primary">{{ report_data.identify_score if report_data else 0 }}%</div>
-          <small>Identify</small>
-        </div>
-      </div>
-      <div class="col-md-2">
-        <div class="text-center">
-          <div class="h4 text-success">{{ report_data.protect_score if report_data else 0 }}%</div>
-          <small>Protect</small>
-        </div>
-      </div>
-      <div class="col-md-2">
-        <div class="text-center">
-          <div class="h4 text-warning">{{ report_data.detect_score if report_data else 0 }}%</div>
-          <small>Detect</small>
-        </div>
-      </div>
-      <div class="col-md-2">
-        <div class="text-center">
-          <div class="h4 text-danger">{{ report_data.respond_score if report_data else 0 }}%</div>
-          <small>Respond</small>
-        </div>
-      </div>
-      <div class="col-md-2">
-        <div class="text-center">
-          <div class="h4" style="color: #9b59b6;">{{ report_data.recover_score if report_data else 0 }}%</div>
-          <small>Recover</small>
-        </div>
-      </div>
-      <div class="col-md-2">
-        <div class="text-center">
-          <div class="h4 text-dark">{{ report_data.overall_score if report_data else 0 }}%</div>
-          <small>Overall</small>
-        </div>
-      </div>
-    </div>
-    
-    <h6 class="mb-3">Key Recommendations</h6>
-    <ul>
-      {% if report_data and report_data.recommendations %}
-        {% for rec in report_data.recommendations %}
-        <li>{{ rec }}</li>
-        {% endfor %}
-      {% else %}
-        <li>Complete asset discovery scans to establish baseline inventory</li>
-        <li>Implement vulnerability scanning and risk assessment procedures</li>
-        <li>Configure security monitoring and anomaly detection</li>
-        <li>Establish incident response procedures and playbooks</li>
-        <li>Develop and test business continuity and disaster recovery plans</li>
-      {% endif %}
-    </ul>
-    
-    <div class="iso-mapping mt-4">
-      <strong>ISO 27001:2022 Alignment:</strong> This assessment covers Annex A controls including A.5 (Organizational), A.8 (Asset Management), A.9 (Access Control), A.12 (Operations Security), A.16 (Incident Management), and A.17 (Business Continuity). Regular reassessment recommended quarterly.
-    </div>
+    <ol>
+      {% for rec in report_data.recommendations %}
+      <li class="mb-2">{{ rec }}</li>
+      {% endfor %}
+    </ol>
   </div>
 </div>
 
-<div class="text-center mt-4 mb-4 no-print">
-  <button onclick="window.print()" class="btn btn-primary btn-lg"><i class="fas fa-print me-2"></i>Print Report</button>
-  <a href="{{ url_for('download_report_pdf') }}" class="btn btn-success btn-lg"><i class="fas fa-file-pdf me-2"></i>Download PDF</a>
+{% else %}
+<div class="alert alert-warning">
+  <i class="fas fa-exclamation-triangle me-2"></i>
+  <strong>No Report Data Available</strong><br>
+  Please complete scans across all NIST functions to generate a comprehensive report.
+  <ul class="mt-2 mb-0">
+    <li>Run <strong>Identify</strong> scans to discover IoT assets</li>
+    <li>Execute <strong>Detect</strong> scans to identify vulnerabilities</li>
+    <li>Review <strong>Respond</strong> for incident management</li>
+  </ul>
 </div>
+{% endif %}
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+async function downloadPDF() {
+  const button = document.getElementById('pdfBtn');
+  const loading = document.getElementById('pdf-loading');
+  
+  // Disable button and show loading
+  button.disabled = true;
+  button.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i>Generating...';
+  loading.style.display = 'block';
+  
+  try {
+    // Import jsPDF
+    const { jsPDF } = window.jspdf;
+    
+    // Create new PDF document
+    const pdf = new jsPDF('p', 'mm', 'a4');
+    const pageWidth = pdf.internal.pageSize.getWidth();
+    const pageHeight = pdf.internal.pageSize.getHeight();
+    const margin = 15;
+    let yPosition = margin;
+    
+    // Add header
+    pdf.setFillColor(44, 62, 80);
+    pdf.rect(0, 0, pageWidth, 40, 'F');
+    pdf.setTextColor(255, 255, 255);
+    pdf.setFontSize(20);
+    pdf.text('IoT Security Compliance Report', pageWidth / 2, 15, { align: 'center' });
+    pdf.setFontSize(14);
+    pdf.text('NIST Cybersecurity Framework Assessment', pageWidth / 2, 25, { align: 'center' });
+    pdf.setFontSize(10);
+    pdf.text('{{ report_data.timestamp if report_data else "N/A" }}', pageWidth / 2, 33, { align: 'center' });
+    
+    yPosition = 50;
+    pdf.setTextColor(0, 0, 0);
+    
+    {% if report_data %}
+    // Executive Summary
+    pdf.setFontSize(16);
+    pdf.setTextColor(52, 152, 219);
+    pdf.text('Executive Summary', margin, yPosition);
+    yPosition += 10;
+    
+    pdf.setFontSize(10);
+    pdf.setTextColor(0, 0, 0);
+    pdf.text(`Total IoT Assets: {{ report_data.total_devices }}`, margin, yPosition);
+    pdf.text(`Critical Issues: {{ report_data.critical_issues }}`, margin + 60, yPosition);
+    yPosition += 6;
+    pdf.text(`Total CVEs: {{ report_data.total_cves }}`, margin, yPosition);
+    pdf.text(`Compliance Score: {{ report_data.compliance_score }}%`, margin + 60, yPosition);
+    yPosition += 10;
+    
+    // Summary text
+    const summaryText = pdf.splitTextToSize('{{ report_data.summary }}', pageWidth - (margin * 2));
+    pdf.text(summaryText, margin, yPosition);
+    yPosition += (summaryText.length * 5) + 10;
+    
+    // NIST Functions Summary
+    const functions = [
+      { name: 'IDENTIFY', score: {{ report_data.identify_score }}, color: [52, 152, 219] },
+      { name: 'PROTECT', score: {{ report_data.protect_score }}, color: [39, 174, 96] },
+      { name: 'DETECT', score: {{ report_data.detect_score }}, color: [230, 126, 34] },
+      { name: 'RESPOND', score: {{ report_data.respond_score }}, color: [192, 57, 43] },
+      { name: 'RECOVER', score: {{ report_data.recover_score }}, color: [142, 68, 173] }
+    ];
+    
+    pdf.setFontSize(16);
+    pdf.setTextColor(0, 0, 0);
+    pdf.text('NIST Cybersecurity Framework Scores', margin, yPosition);
+    yPosition += 10;
+    
+    functions.forEach((func, index) => {
+      if (yPosition > pageHeight - 30) {
+        pdf.addPage();
+        yPosition = margin;
+      }
+      
+      pdf.setFontSize(12);
+      pdf.setTextColor(0, 0, 0);
+      pdf.text(func.name, margin, yPosition);
+      
+      // Progress bar
+      const barWidth = 100;
+      const barHeight = 6;
+      pdf.setDrawColor(200, 200, 200);
+      pdf.rect(margin + 40, yPosition - 4, barWidth, barHeight);
+      pdf.setFillColor(func.color[0], func.color[1], func.color[2]);
+      pdf.rect(margin + 40, yPosition - 4, (barWidth * func.score / 100), barHeight, 'F');
+      
+      pdf.setFontSize(10);
+      pdf.text(`${func.score}%`, margin + 145, yPosition);
+      
+      yPosition += 12;
+    });
+    
+    yPosition += 10;
+    
+    // DETAILED ASSET INVENTORY - All Devices
+    if (yPosition > pageHeight - 50) {
+      pdf.addPage();
+      yPosition = margin;
+    }
+    
+    pdf.setFontSize(16);
+    pdf.setTextColor(52, 152, 219);
+    pdf.text('Complete Asset Inventory', margin, yPosition);
+    yPosition += 8;
+    
+    pdf.setFontSize(8);
+    pdf.setTextColor(100, 100, 100);
+    pdf.text('Detailed information for all discovered IoT devices', margin, yPosition);
+    yPosition += 10;
+    
+    {% for device in report_data.devices %}
+    // Check if we need a new page
+    if (yPosition > pageHeight - 60) {
+      pdf.addPage();
+      yPosition = margin;
+    }
+    
+    pdf.setFontSize(11);
+    pdf.setTextColor(0, 0, 0);
+    pdf.setFont(undefined, 'bold');
+    pdf.text('Device #{{ loop.index }}: {{ device.hostname[:40] }}', margin, yPosition);
+    pdf.setFont(undefined, 'normal');
+    yPosition += 6;
+    
+    pdf.setFontSize(9);
+    
+    // Basic Information
+    pdf.setTextColor(50, 50, 50);
+    pdf.text('IP Address:', margin + 3, yPosition);
+    pdf.setTextColor(0, 0, 0);
+    pdf.text('{{ device.ip or "N/A" }}', margin + 30, yPosition);
+    
+    pdf.setTextColor(50, 50, 50);
+    pdf.text('MAC Address:', margin + 80, yPosition);
+    pdf.setTextColor(0, 0, 0);
+    pdf.text('{{ device.mac or "N/A" }}', margin + 110, yPosition);
+    yPosition += 5;
+    
+    pdf.setTextColor(50, 50, 50);
+    pdf.text('Device Type:', margin + 3, yPosition);
+    pdf.setTextColor(0, 0, 0);
+    pdf.text('{{ device.device_type }}', margin + 30, yPosition);
+    
+    pdf.setTextColor(50, 50, 50);
+    pdf.text('Manufacturer:', margin + 80, yPosition);
+    pdf.setTextColor(0, 0, 0);
+    pdf.text('{{ device.manufacturer or "Unknown" }}', margin + 110, yPosition);
+    yPosition += 5;
+    
+    // Risk Assessment
+    pdf.setTextColor(50, 50, 50);
+    pdf.text('Risk Level:', margin + 3, yPosition);
+    {% if device.risk_level == 'CRITICAL' %}
+    pdf.setFillColor(220, 53, 69);
+    pdf.setTextColor(255, 255, 255);
+    pdf.rect(margin + 28, yPosition - 4, 22, 6, 'F');
+    pdf.text('CRITICAL', margin + 29, yPosition);
+    {% elif device.risk_level == 'HIGH' %}
+    pdf.setFillColor(255, 193, 7);
+    pdf.setTextColor(0, 0, 0);
+    pdf.rect(margin + 28, yPosition - 4, 15, 6, 'F');
+    pdf.text('HIGH', margin + 29, yPosition);
+    {% elif device.risk_level == 'MEDIUM' %}
+    pdf.setFillColor(13, 202, 240);
+    pdf.setTextColor(0, 0, 0);
+    pdf.rect(margin + 28, yPosition - 4, 20, 6, 'F');
+    pdf.text('MEDIUM', margin + 29, yPosition);
+    {% else %}
+    pdf.setFillColor(25, 135, 84);
+    pdf.setTextColor(255, 255, 255);
+    pdf.rect(margin + 28, yPosition - 4, 13, 6, 'F');
+    pdf.text('LOW', margin + 29, yPosition);
+    {% endif %}
+    pdf.setTextColor(0, 0, 0);
+    
+    pdf.setTextColor(50, 50, 50);
+    pdf.text('Risk Score:', margin + 80, yPosition);
+    pdf.setTextColor(0, 0, 0);
+    pdf.text('{{ device.risk_score|default(0) }}/100', margin + 110, yPosition);
+    yPosition += 5;
+    
+    // Firmware & Status
+    {% if device.firmware_version %}
+    pdf.setTextColor(50, 50, 50);
+    pdf.text('Firmware:', margin + 3, yPosition);
+    pdf.setTextColor(0, 0, 0);
+    pdf.text('{{ device.firmware_version }}', margin + 30, yPosition);
+    yPosition += 5;
+    {% endif %}
+    
+    pdf.setTextColor(50, 50, 50);
+    pdf.text('Status:', margin + 3, yPosition);
+    pdf.setTextColor(0, 0, 0);
+    pdf.text('{{ device.status|default("active")|capitalize }}', margin + 30, yPosition);
+    yPosition += 5;
+    
+    // Open Ports
+    {% if device.open_ports %}
+    pdf.setTextColor(50, 50, 50);
+    pdf.text('Open Ports ({{ device.open_ports|length }}):', margin + 3, yPosition);
+    pdf.setTextColor(0, 0, 0);
+    const portsText{{ loop.index }} = '{{ device.open_ports|join(", ") }}'.substring(0, 80);
+    pdf.text(portsText{{ loop.index }}, margin + 28, yPosition);
+    yPosition += 5;
+    {% endif %}
+    
+    // Services
+    {% if device.services %}
+    pdf.setTextColor(50, 50, 50);
+    pdf.text('Services:', margin + 3, yPosition);
+    pdf.setTextColor(0, 0, 0);
+    const servicesText{{ loop.index }} = '{{ device.services|join(", ") }}'.substring(0, 100);
+    const serviceLines{{ loop.index }} = pdf.splitTextToSize(servicesText{{ loop.index }}, 150);
+    pdf.text(serviceLines{{ loop.index }}, margin + 28, yPosition);
+    yPosition += (serviceLines{{ loop.index }}.length * 4) + 1;
+    {% endif %}
+    
+    // CVEs - Detailed
+    {% if device.cves and device.cves|length > 0 %}
+    pdf.setTextColor(220, 53, 69);
+    pdf.setFont(undefined, 'bold');
+    pdf.text('⚠ Vulnerabilities Found: {{ device.cves|length }} CVEs', margin + 3, yPosition);
+    pdf.setFont(undefined, 'normal');
+    yPosition += 5;
+    
+    {% for cve in device.cves[:10] %}
+    if (yPosition > pageHeight - 20) {
+      pdf.addPage();
+      yPosition = margin;
+    }
+    pdf.setFontSize(8);
+    pdf.setTextColor(180, 0, 0);
+    pdf.text('• {{ cve }}', margin + 6, yPosition);
+    yPosition += 4;
+    {% endfor %}
+    
+    {% if device.cves|length > 10 %}
+    pdf.setTextColor(100, 100, 100);
+    pdf.text('  ... and {{ device.cves|length - 10 }} more vulnerabilities', margin + 6, yPosition);
+    yPosition += 4;
+    {% endif %}
+    
+    pdf.setFontSize(9);
+    yPosition += 2;
+    {% else %}
+    pdf.setTextColor(25, 135, 84);
+    pdf.text('✓ No vulnerabilities detected', margin + 3, yPosition);
+    yPosition += 5;
+    {% endif %}
+    
+    // Separator line
+    pdf.setDrawColor(200, 200, 200);
+    pdf.line(margin, yPosition, pageWidth - margin, yPosition);
+    yPosition += 8;
+    
+    {% endfor %}
+    
+    yPosition += 5;
+    
+    // DETAILED VULNERABILITY ANALYSIS
+    {% if report_data.top_vulnerabilities %}
+    if (yPosition > pageHeight - 50) {
+      pdf.addPage();
+      yPosition = margin;
+    }
+    
+    pdf.setFontSize(16);
+    pdf.setTextColor(192, 57, 43);
+    pdf.text('Detailed Vulnerability Analysis', margin, yPosition);
+    yPosition += 8;
+    
+    pdf.setFontSize(8);
+    pdf.setTextColor(100, 100, 100);
+    pdf.text('Common Vulnerabilities and Exposures (CVEs) identified across your IoT infrastructure', margin, yPosition);
+    yPosition += 10;
+    
+    {% for vuln in report_data.top_vulnerabilities %}
+    if (yPosition > pageHeight - 40) {
+      pdf.addPage();
+      yPosition = margin;
+    }
+    
+    // CVE Header
+    pdf.setFontSize(11);
+    pdf.setTextColor(0, 0, 0);
+    pdf.setFont(undefined, 'bold');
+    pdf.text('{{ vuln.cve_id }}', margin, yPosition);
+    pdf.setFont(undefined, 'normal');
+    
+    // Severity badge
+    pdf.setFillColor(220, 53, 69);
+    pdf.setTextColor(255, 255, 255);
+    pdf.setFontSize(8);
+    pdf.rect(margin + 45, yPosition - 4, 25, 6, 'F');
+    pdf.text('SEVERITY: HIGH', margin + 46, yPosition);
+    yPosition += 8;
+    
+    pdf.setTextColor(0, 0, 0);
+    pdf.setFontSize(9);
+    
+    // Impact
+    pdf.setTextColor(50, 50, 50);
+    pdf.text('Affected Devices:', margin + 3, yPosition);
+    pdf.setFillColor(220, 53, 69);
+    pdf.setTextColor(255, 255, 255);
+    pdf.setFontSize(10);
+    pdf.circle(margin + 35, yPosition - 2, 4, 'F');
+    pdf.text('{{ vuln.count }}', margin + (vuln.count > 9 ? 32 : 33), yPosition);
+    pdf.setFontSize(9);
+    pdf.setTextColor(0, 0, 0);
+    yPosition += 6;
+    
+    // Affected device list
+    pdf.setFontSize(8);
+    pdf.setTextColor(80, 80, 80);
+    pdf.text('Devices:', margin + 3, yPosition);
+    pdf.setTextColor(0, 0, 0);
+    const affectedText{{ loop.index }} = '{{ vuln.affected_devices }}';
+    const affectedLines{{ loop.index }} = pdf.splitTextToSize(affectedText{{ loop.index }}, 150);
+    pdf.text(affectedLines{{ loop.index }}, margin + 18, yPosition);
+    yPosition += (affectedLines{{ loop.index }}.length * 4) + 2;
+    
+    pdf.setFontSize(9);
+    
+    // Recommendation
+    pdf.setTextColor(50, 50, 50);
+    pdf.text('Recommended Action:', margin + 3, yPosition);
+    pdf.setTextColor(0, 0, 0);
+    yPosition += 5;
+    pdf.setFontSize(8);
+    pdf.text('• Update firmware to latest version', margin + 5, yPosition);
+    yPosition += 4;
+    pdf.text('• Apply security patches immediately', margin + 5, yPosition);
+    yPosition += 4;
+    pdf.text('• Isolate affected devices if patch unavailable', margin + 5, yPosition);
+    yPosition += 4;
+    pdf.text('• Monitor for exploitation attempts', margin + 5, yPosition);
+    yPosition += 6;
+    
+    // Separator
+    pdf.setDrawColor(200, 200, 200);
+    pdf.line(margin, yPosition, pageWidth - margin, yPosition);
+    yPosition += 8;
+    
+    {% endfor %}
+    
+    yPosition += 5;
+    {% endif %}
+    
+    // DETAILED RISK ASSESSMENT
+    if (yPosition > pageHeight - 50) {
+      pdf.addPage();
+      yPosition = margin;
+    }
+    
+    pdf.setFontSize(16);
+    pdf.setTextColor(230, 126, 34);
+    pdf.text('Comprehensive Risk Assessment', margin, yPosition);
+    yPosition += 8;
+    
+    pdf.setFontSize(8);
+    pdf.setTextColor(100, 100, 100);
+    pdf.text('Detailed risk register with likelihood, impact, and mitigation strategies', margin, yPosition);
+    yPosition += 12;
+    
+    {% for risk in report_data.risks %}
+    if (yPosition > pageHeight - 45) {
+      pdf.addPage();
+      yPosition = margin;
+    }
+    
+    // Risk header
+    pdf.setFontSize(11);
+    pdf.setTextColor(0, 0, 0);
+    pdf.setFont(undefined, 'bold');
+    pdf.text('{{ risk.id }}: {{ risk.description[:60] }}', margin, yPosition);
+    pdf.setFont(undefined, 'normal');
+    yPosition += 7;
+    
+    pdf.setFontSize(9);
+    
+    // Risk metrics in columns
+    pdf.setTextColor(50, 50, 50);
+    pdf.text('Likelihood:', margin + 3, yPosition);
+    pdf.setTextColor(0, 0, 0);
+    pdf.text('{{ risk.likelihood }}', margin + 25, yPosition);
+    
+    pdf.setTextColor(50, 50, 50);
+    pdf.text('Impact:', margin + 60, yPosition);
+    pdf.setTextColor(0, 0, 0);
+    pdf.text('{{ risk.impact }}', margin + 75, yPosition);
+    
+    pdf.setTextColor(50, 50, 50);
+    pdf.text('Overall:', margin + 110, yPosition);
+    {% if risk.overall == 'Critical' %}
+    pdf.setFillColor(220, 53, 69);
+    {% elif risk.overall == 'High' %}
+    pdf.setFillColor(255, 193, 7);
+    {% else %}
+    pdf.setFillColor(255, 193, 7);
+    {% endif %}
+    pdf.setTextColor(255, 255, 255);
+    pdf.rect(margin + 128, yPosition - 4, 18, 6, 'F');
+    pdf.text('{{ risk.overall }}', margin + 129, yPosition);
+    pdf.setTextColor(0, 0, 0);
+    yPosition += 7;
+    
+    // Affected assets
+    pdf.setFontSize(8);
+    pdf.setTextColor(80, 80, 80);
+    pdf.text('Affected Assets:', margin + 3, yPosition);
+    pdf.setTextColor(0, 0, 0);
+    const riskAssets{{ loop.index }} = pdf.splitTextToSize('{{ risk.affected_devices }}', 145);
+    pdf.text(riskAssets{{ loop.index }}, margin + 30, yPosition);
+    yPosition += (riskAssets{{ loop.index }}.length * 4) + 4;
+    
+    pdf.setFontSize(9);
+    
+    // Separator
+    pdf.setDrawColor(200, 200, 200);
+    pdf.line(margin, yPosition, pageWidth - margin, yPosition);
+    yPosition += 8;
+    
+    {% endfor %}
+    
+    yPosition += 5;
+    
+    // SECURITY CONTROLS STATUS
+    if (yPosition > pageHeight - 50) {
+      pdf.addPage();
+      yPosition = margin;
+    }
+    
+    pdf.setFontSize(16);
+    pdf.setTextColor(39, 174, 96);
+    pdf.text('Security Controls Implementation Status', margin, yPosition);
+    yPosition += 8;
+    
+    pdf.setFontSize(8);
+    pdf.setTextColor(100, 100, 100);
+    pdf.text('NIST Cybersecurity Framework control coverage and effectiveness', margin, yPosition);
+    yPosition += 12;
+    
+    {% for control in report_data.controls %}
+    if (yPosition > pageHeight - 35) {
+      pdf.addPage();
+      yPosition = margin;
+    }
+    
+    // Control header
+    pdf.setFontSize(10);
+    pdf.setTextColor(0, 0, 0);
+    pdf.setFont(undefined, 'bold');
+    pdf.text('{{ control.id }}', margin, yPosition);
+    pdf.setFont(undefined, 'normal');
+    pdf.setFontSize(9);
+    pdf.text('{{ control.name }}', margin + 20, yPosition);
+    yPosition += 6;
+    
+    // Status and coverage
+    pdf.setFontSize(8);
+    pdf.setTextColor(50, 50, 50);
+    pdf.text('Status:', margin + 3, yPosition);
+    
+    {% if control.status == 'Implemented' %}
+    pdf.setFillColor(25, 135, 84);
+    {% elif control.status == 'Partial' %}
+    pdf.setFillColor(255, 193, 7);
+    {% else %}
+    pdf.setFillColor(220, 53, 69);
+    {% endif %}
+    pdf.setTextColor(255, 255, 255);
+    pdf.rect(margin + 18, yPosition - 4, 22, 6, 'F');
+    pdf.text('{{ control.status }}', margin + 19, yPosition);
+    pdf.setTextColor(0, 0, 0);
+    
+    // Coverage bar
+    pdf.setTextColor(50, 50, 50);
+    pdf.text('Coverage:', margin + 60, yPosition);
+    const coverageWidth{{ loop.index }} = 60;
+    pdf.setDrawColor(200, 200, 200);
+    pdf.rect(margin + 80, yPosition - 4, coverageWidth{{ loop.index }}, 5);
+    {% if control.status == 'Implemented' %}
+    pdf.setFillColor(25, 135, 84);
+    {% elif control.status == 'Partial' %}
+    pdf.setFillColor(255, 193, 7);
+    {% else %}
+    pdf.setFillColor(220, 53, 69);
+    {% endif %}
+    pdf.rect(margin + 80, yPosition - 4, (coverageWidth{{ loop.index }} * {{ control.coverage }} / 100), 5, 'F');
+    pdf.setTextColor(0, 0, 0);
+    pdf.text('{{ control.coverage|int }}%', margin + 145, yPosition);
+    yPosition += 6;
+    
+    // Details
+    pdf.setTextColor(80, 80, 80);
+    const controlDetails{{ loop.index }} = pdf.splitTextToSize('{{ control.details }}', 160);
+    pdf.text(controlDetails{{ loop.index }}, margin + 3, yPosition);
+    yPosition += (controlDetails{{ loop.index }}.length * 4) + 3;
+    
+    pdf.setFontSize(7);
+    pdf.setTextColor(120, 120, 120);
+    pdf.text('Last Verified: {{ control.verified }}', margin + 3, yPosition);
+    yPosition += 6;
+    
+    // Separator
+    pdf.setDrawColor(220, 220, 220);
+    pdf.line(margin, yPosition, pageWidth - margin, yPosition);
+    yPosition += 7;
+    
+    {% endfor %}
+    
+    yPosition += 5;
+    
+    // SECURITY EVENTS LOG
+    {% if report_data.events %}
+    if (yPosition > pageHeight - 50) {
+      pdf.addPage();
+      yPosition = margin;
+    }
+    
+    pdf.setFontSize(16);
+    pdf.setTextColor(230, 126, 34);
+    pdf.text('Security Events & Incidents Log', margin, yPosition);
+    yPosition += 8;
+    
+    pdf.setFontSize(8);
+    pdf.setTextColor(100, 100, 100);
+    pdf.text('Recent security events detected across the IoT infrastructure', margin, yPosition);
+    yPosition += 12;
+    
+    {% for event in report_data.events %}
+    if (yPosition > pageHeight - 30) {
+      pdf.addPage();
+      yPosition = margin;
+    }
+    
+    pdf.setFontSize(9);
+    pdf.setTextColor(0, 0, 0);
+    pdf.setFont(undefined, 'bold');
+    pdf.text('{{ event.timestamp }}', margin, yPosition);
+    pdf.setFont(undefined, 'normal');
+    
+    // Severity badge
+    {% if event.severity == 'CRITICAL' %}
+    pdf.setFillColor(220, 53, 69);
+    {% elif event.severity == 'HIGH' %}
+    pdf.setFillColor(255, 193, 7);
+    {% else %}
+    pdf.setFillColor(13, 202, 240);
+    {% endif %}
+    pdf.setTextColor(255, 255, 255);
+    pdf.setFontSize(8);
+    pdf.rect(margin + 40, yPosition - 4, 18, 6, 'F');
+    pdf.text('{{ event.severity }}', margin + 41, yPosition);
+    yPosition += 6;
+    
+    pdf.setFontSize(8);
+    pdf.setTextColor(0, 0, 0);
+    pdf.text('Device: {{ event.device }}', margin + 3, yPosition);
+    yPosition += 4;
+    pdf.text('Type: {{ event.type }}', margin + 3, yPosition);
+    yPosition += 4;
+    const eventDesc{{ loop.index }} = pdf.splitTextToSize('{{ event.description }}', 160);
+    pdf.text(eventDesc{{ loop.index }}, margin + 3, yPosition);
+    yPosition += (eventDesc{{ loop.index }}.length * 4) + 2;
+    
+    // Status
+    pdf.setTextColor(50, 50, 50);
+    pdf.text('Status:', margin + 3, yPosition);
+    {% if event.status == 'Resolved' %}
+    pdf.setTextColor(25, 135, 84);
+    {% else %}
+    pdf.setTextColor(255, 193, 7);
+    {% endif %}
+    pdf.text('{{ event.status }}', margin + 18, yPosition);
+    yPosition += 6;
+    
+    pdf.setDrawColor(230, 230, 230);
+    pdf.line(margin, yPosition, pageWidth - margin, yPosition);
+    yPosition += 6;
+    
+    {% endfor %}
+    
+    yPosition += 5;
+    {% endif %}
+    
+    // ACTIONABLE RECOMMENDATIONS
+    if (yPosition > pageHeight - 60) {
+      pdf.addPage();
+      yPosition = margin;
+    }
+    
+    pdf.setFontSize(16);
+    pdf.setTextColor(23, 162, 184);
+    pdf.text('Actionable Security Recommendations', margin, yPosition);
+    yPosition += 8;
+    
+    pdf.setFontSize(8);
+    pdf.setTextColor(100, 100, 100);
+    pdf.text('Prioritized recommendations to improve your IoT security posture', margin, yPosition);
+    yPosition += 12;
+    
+    pdf.setFontSize(9);
+    pdf.setTextColor(0, 0, 0);
+    
+    {% for rec in report_data.recommendations %}
+    if (yPosition > pageHeight - 20) {
+      pdf.addPage();
+      yPosition = margin;
+    }
+    
+    // Priority indicator
+    {% if loop.index <= 2 %}
+    pdf.setFillColor(220, 53, 69);
+    pdf.setTextColor(255, 255, 255);
+    pdf.rect(margin, yPosition - 4, 8, 6, 'F');
+    pdf.text('!', margin + 2.5, yPosition);
+    {% elif loop.index <= 4 %}
+    pdf.setFillColor(255, 193, 7);
+    pdf.setTextColor(0, 0, 0);
+    pdf.circle(margin + 3, yPosition - 1, 3, 'F');
+    {% else %}
+    pdf.setDrawColor(100, 100, 100);
+    pdf.circle(margin + 3, yPosition - 1, 3);
+    {% endif %}
+    
+    pdf.setTextColor(0, 0, 0);
+    const recText{{ loop.index }} = pdf.splitTextToSize('{{ loop.index }}. {{ rec }}', pageWidth - (margin * 2) - 10);
+    pdf.text(recText{{ loop.index }}, margin + 8, yPosition);
+    yPosition += (recText{{ loop.index }}.length * 5) + 4;
+    {% endfor %}
+    
+    {% endif %}
+    
+    // Save PDF
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-').split('T')[0];
+    pdf.save(`IoT_NIST_Report_${timestamp}.pdf`);
+    
+    // Reset button
+    loading.style.display = 'none';
+    button.disabled = false;
+    button.innerHTML = '<i class="fas fa-file-pdf me-2"></i>Download PDF';
+    
+  } catch (error) {
+    console.error('PDF generation error:', error);
+    alert('Error generating PDF: ' + error.message);
+    loading.style.display = 'none';
+    button.disabled = false;
+    button.innerHTML = '<i class="fas fa-file-pdf me-2"></i>Download PDF';
+  }
+}
+</script>
 
 {% endblock %}

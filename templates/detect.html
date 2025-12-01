@@ -14,19 +14,33 @@
         <h5><i class="fas fa-play-circle"></i> Start Comprehensive Detection</h5>
       </div>
       <div class="card-body">
+        <div class="alert alert-info mb-3">
+          <i class="fas fa-database"></i> <strong>Database Integration:</strong> This scan uses devices discovered during the <strong>Identify</strong> phase. 
+          Devices are pulled from the SQL database where Identify scan results are stored.
+        </div>
         <p class="mb-3">
-          This will scan devices from the SQL database (from Identify phase) or fallback to CSV data.
-          For each device, it will:
+          <strong>Comprehensive Detection Process:</strong>
         </p>
-        <ul>
-          <li><strong>Nmap Version Scan:</strong> Detect services and versions</li>
-          <li><strong>Shodan Lookup:</strong> Find known vulnerabilities</li>
-          <li><strong>Google Dorking:</strong> Generate exposure queries</li>
-          <li><strong>CVE Database:</strong> Lookup vulnerability details</li>
-        </ul>
+        <div class="row">
+          <div class="col-md-6">
+            <ul>
+              <li><i class="fas fa-network-wired text-primary"></i> <strong>Nmap Version Scan:</strong> Detect services, versions, and products</li>
+              <li><i class="fas fa-shield-alt text-warning"></i> <strong>Shodan Lookup:</strong> Find known vulnerabilities and CVEs</li>
+            </ul>
+          </div>
+          <div class="col-md-6">
+            <ul>
+              <li><i class="fas fa-search text-success"></i> <strong>Google Dorking:</strong> Generate exposure detection queries</li>
+              <li><i class="fas fa-bug text-danger"></i> <strong>CVE Database:</strong> Lookup detailed vulnerability information</li>
+            </ul>
+          </div>
+        </div>
+        <div class="alert alert-warning mb-3">
+          <i class="fas fa-exclamation-triangle"></i> <strong>Note:</strong> Detection results (CVEs, risk scores) are saved back to the database for dashboard display and historical tracking.
+        </div>
         <form method="POST">
           <button type="submit" name="start_detection" class="btn btn-lg btn-primary">
-            <i class="fas fa-radar"></i> Start Detection Scan
+            <i class="fas fa-radar"></i> Start Comprehensive Detection (Scans first 5 devices)
           </button>
         </form>
       </div>
