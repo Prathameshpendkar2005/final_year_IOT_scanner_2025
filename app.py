@@ -2406,57 +2406,425 @@ def download_ansible_config(system_type, config_type):
 def favicon():
     return '', 204  # Return empty response with 204 status (No Content)
 
+# ============================================================================
+# DETECT PAGE - Complete Backend Flow
+# ============================================================================
+
+def get_devices_from_db():
+    """Get devices from SQL database (from Identify scan)"""
+    devices = []
+    try:
+        if device_db:
+            # Get network devices
+            network_devices = device_db.get_network_devices() or []
+            for d in network_devices:
+                if isinstance(d, dict):
+                    devices.append({
+                        'ip': d.get('ip') or d.get('ip_address'),
+                        'mac': d.get('mac') or d.get('mac_address'),
+                        'hostname': d.get('hostname'),
+                        'device_type': d.get('device_type'),
+                        'manufacturer': d.get('manufacturer'),
+                        'open_ports': d.get('open_ports') or []
+                    })
+    except Exception as e:
+        print(f"Error getting devices from DB: {e}")
+    return devices
+
+def get_devices_from_csv_fallback():
+    """Fallback: Get devices from latest CSV upload"""
+    devices = []
+    try:
+        upload = get_latest_upload()
+        if upload and os.path.isfile(upload):
+            df = pd.read_csv(upload)
+            cols = {c.lower(): c for c in df.columns}
+            
+            ip_col = cols.get('ip address') or cols.get('ip') or cols.get('host')
+            mac_col = cols.get('mac address') or cols.get('mac')
+            hostname_col = cols.get('hostname') or cols.get('device name')
+            type_col = cols.get('device type') or cols.get('type') or cols.get('machine type')
+            mfr_col = cols.get('manufacturer') or cols.get('vendor')
+            ports_col = cols.get('open ports') or cols.get('ports')
+            
+            for _, row in df.iterrows():
+                device = {
+                    'ip': str(row[ip_col]).strip() if ip_col and not pd.isna(row.get(ip_col)) else None,
+                    'mac': str(row[mac_col]).strip() if mac_col and not pd.isna(row.get(mac_col)) else None,
+                    'hostname': str(row[hostname_col]).strip() if hostname_col and not pd.isna(row.get(hostname_col)) else None,
+                    'device_type': str(row[type_col]).strip() if type_col and not pd.isna(row.get(type_col)) else None,
+                    'manufacturer': str(row[mfr_col]).strip() if mfr_col and not pd.isna(row.get(mfr_col)) else None,
+                    'open_ports': []
+                }
+                
+                if ports_col and not pd.isna(row.get(ports_col)):
+                    ports_str = str(row[ports_col])
+                    import re
+                    ports = re.findall(r'\d+', ports_str)
+                    device['open_ports'] = [int(p) for p in ports]
+                
+                if device['ip']:
+                    devices.append(device)
+    except Exception as e:
+        print(f"Error reading CSV fallback: {e}")
+    return devices
+
+def run_nmap_version_scan(ip_address, ports=None):
+    """Run nmap version detection on a device"""
+    import subprocess
+    import re
+    
+    results = {
+        'ip': ip_address,
+        'services': [],
+        'scan_status': 'failed',
+        'error': None
+    }
+    
+    try:
+        # Build nmap command
+        if ports:
+            port_str = ','.join([str(p) for p in ports[:10]])  # Limit to 10 ports
+            cmd = ['nmap', '-sV', '-p', port_str, ip_address, '--host-timeout', '60s']
+        else:
+            cmd = ['nmap', '-sV', '--top-ports', '10', ip_address, '--host-timeout', '60s']
+        
+        print(f"Running nmap: {' '.join(cmd)}")
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
+        
+        if result.returncode == 0:
+            output = result.stdout
+            results['scan_status'] = 'success'
+            
+            # Parse nmap output for services
+            lines = output.split('\n')
+            for line in lines:
+                # Match lines like: 80/tcp   open  http    Apache httpd 2.4.41
+                match = re.search(r'(\d+)/(tcp|udp)\s+(open|filtered)\s+(\S+)\s*(.*)', line)
+                if match:
+                    port = int(match.group(1))
+                    protocol = match.group(2)
+                    state = match.group(3)
+                    service = match.group(4)
+                    version_info = match.group(5).strip()
+                    
+                    # Parse product and version from version_info
+                    product = None
+                    version = None
+                    if version_info:
+                        parts = version_info.split()
+                        if len(parts) >= 1:
+                            product = parts[0]
+                        if len(parts) >= 2:
+                            version = parts[1]
+                    
+                    results['services'].append({
+                        'port': port,
+                        'protocol': protocol,
+                        'state': state,
+                        'service': service,
+                        'product': product,
+                        'version': version,
+                        'version_info': version_info
+                    })
+        else:
+            results['error'] = f"Nmap scan failed: {result.stderr}"
+            
+    except subprocess.TimeoutExpired:
+        results['error'] = "Nmap scan timed out"
+    except FileNotFoundError:
+        results['error'] = "Nmap not installed or not in PATH"
+    except Exception as e:
+        results['error'] = str(e)
+    
+    return results
+
+def query_shodan_for_vulnerabilities(ip_address, api_key):
+    """Query Shodan API for vulnerability information"""
+    import requests
+    
+    vulns = {
+        'ip': ip_address,
+        'vulnerabilities': [],
+        'services': [],
+        'status': 'failed',
+        'error': None
+    }
+    
+    try:
+        url = f'https://api.shodan.io/shodan/host/{ip_address}'
+        params = {'key': api_key}
+        
+        response = requests.get(url, params=params, timeout=15)
+        
+        if response.status_code == 200:
+            data = response.json()
+            vulns['status'] = 'success'
+            
+            # Extract vulnerabilities
+            if 'vulns' in data and data['vulns']:
+                for cve in data['vulns']:
+                    vulns['vulnerabilities'].append({
+                        'cve_id': cve,
+                        'source': 'Shodan'
+                    })
+            
+            # Extract services
+            if 'data' in data:
+                for service in data['data']:
+                    vulns['services'].append({
+                        'port': service.get('port'),
+                        'product': service.get('product'),
+                        'version': service.get('version'),
+                        'banner': service.get('data', '')[:200]
+                    })
+                    
+        elif response.status_code == 404:
+            vulns['status'] = 'not_found'
+            vulns['error'] = "IP not found in Shodan database"
+        else:
+            vulns['error'] = f"Shodan API error: {response.status_code}"
+            
+    except requests.exceptions.Timeout:
+        vulns['error'] = "Shodan query timed out"
+    except Exception as e:
+        vulns['error'] = str(e)
+    
+    return vulns
+
+def generate_google_dorks(device_info):
+    """Generate Google dork queries for a device"""
+    dorks = []
+    
+    ip = device_info.get('ip')
+    device_type = device_info.get('device_type')
+    manufacturer = device_info.get('manufacturer')
+    services = device_info.get('services', [])
+    
+    if ip:
+        dorks.append({
+            'query': f'"{ip}"',
+            'description': f'Search for exposed IP {ip}',
+            'url': f'https://www.google.com/search?q=%22{ip}%22'
+        })
+    
+    if device_type:
+        dorks.append({
+            'query': f'intitle:"{device_type}" "admin" "login"',
+            'description': f'Search for {device_type} admin panels',
+            'url': f'https://www.google.com/search?q=intitle%3A%22{device_type}%22+%22admin%22+%22login%22'
+        })
+    
+    if manufacturer:
+        dorks.append({
+            'query': f'"{manufacturer}" "default password"',
+            'description': f'Search for {manufacturer} default passwords',
+            'url': f'https://www.google.com/search?q=%22{manufacturer}%22+%22default+password%22'
+        })
+        
+        dorks.append({
+            'query': f'"{manufacturer}" vulnerability CVE',
+            'description': f'Search for {manufacturer} vulnerabilities',
+            'url': f'https://www.google.com/search?q=%22{manufacturer}%22+vulnerability+CVE'
+        })
+    
+    # Generate dorks based on services
+    for svc in services[:3]:  # Limit to 3 services
+        product = svc.get('product')
+        version = svc.get('version')
+        port = svc.get('port')
+        
+        if product:
+            if version:
+                dorks.append({
+                    'query': f'"{product}" "{version}" exploit',
+                    'description': f'Search for {product} {version} exploits',
+                    'url': f'https://www.google.com/search?q=%22{product}%22+%22{version}%22+exploit'
+                })
+            else:
+                dorks.append({
+                    'query': f'"{product}" vulnerability',
+                    'description': f'Search for {product} vulnerabilities',
+                    'url': f'https://www.google.com/search?q=%22{product}%22+vulnerability'
+                })
+        
+        if port:
+            dorks.append({
+                'query': f'inurl:"{port}" intitle:"index of"',
+                'description': f'Search for exposed directories on port {port}',
+                'url': f'https://www.google.com/search?q=inurl%3A%22{port}%22+intitle%3A%22index+of%22'
+            })
+    
+    return dorks
+
+def lookup_cve_details(cve_id):
+    """Lookup CVE details from NVD or other sources"""
+    import requests
+    
+    details = {
+        'cve_id': cve_id,
+        'description': None,
+        'severity': None,
+        'cvss_score': None,
+        'published_date': None,
+        'references': []
+    }
+    
+    try:
+        # Try NVD API
+        url = f'https://services.nvd.nist.gov/rest/json/cve/1.0/{cve_id}'
+        response = requests.get(url, timeout=10)
+        
+        if response.status_code == 200:
+            data = response.json()
+            if 'result' in data and 'CVE_Items' in data['result']:
+                cve_item = data['result']['CVE_Items'][0]
+                
+                # Get description
+                if 'cve' in cve_item and 'description' in cve_item['cve']:
+                    desc_data = cve_item['cve']['description']['description_data']
+                    if desc_data:
+                        details['description'] = desc_data[0]['value']
+                
+                # Get CVSS score
+                if 'impact' in cve_item:
+                    if 'baseMetricV3' in cve_item['impact']:
+                        cvss_v3 = cve_item['impact']['baseMetricV3']['cvssV3']
+                        details['cvss_score'] = cvss_v3['baseScore']
+                        details['severity'] = cvss_v3['baseSeverity']
+                    elif 'baseMetricV2' in cve_item['impact']:
+                        cvss_v2 = cve_item['impact']['baseMetricV2']['cvssV2']
+                        details['cvss_score'] = cvss_v2['baseScore']
+                        details['severity'] = cve_item['impact']['baseMetricV2']['severity']
+                
+                # Get published date
+                if 'publishedDate' in cve_item:
+                    details['published_date'] = cve_item['publishedDate'][:10]
+                
+                # Get references
+                if 'cve' in cve_item and 'references' in cve_item['cve']:
+                    refs = cve_item['cve']['references']['reference_data']
+                    details['references'] = [ref['url'] for ref in refs[:5]]
+                    
+    except Exception as e:
+        print(f"Error looking up CVE {cve_id}: {e}")
+        # Fallback: provide basic info
+        details['description'] = f"CVE {cve_id} - Details not available"
+        details['severity'] = "UNKNOWN"
+    
+    return details
+
 @app.route('/detect', methods=['GET', 'POST'])
 def detect():
-    """NIST Phase 3: Detect - Vulnerability Scanning & Anomaly Detection"""
+    """NIST Phase 3: Detect - Comprehensive Vulnerability Detection"""
+    
+    scan_results = []
+    shodan_api_key = os.getenv('SHODAN_API_KEY', 'MWxuYV86N2BqQaWY5o3hm6Jx49I4XTew')
+    
     try:
-        detection_results = None
-        cve_results = None
-        dorking_results = None
-        
-        if request.method == 'POST':
-            if 'scan_vulnerabilities' in request.form:
-                device_type = request.form.get('device_type', '')
-                vendor = request.form.get('vendor', '')
-                
-                try:
-                    cve_results = vuln_scanner.search_cves(device_type, vendor)
-                    flash(f'🔍 Found {len(cve_results)} potential vulnerabilities for {vendor} {device_type}', 'success')
-                except Exception as e:
-                    flash(f'❌ Vulnerability scan failed: {str(e)}', 'error')
+        if request.method == 'POST' and 'start_detection' in request.form:
+            # Step 1: Get devices from database or CSV fallback
+            devices = get_devices_from_db()
             
-            elif 'detect_anomalies' in request.form:
-                uploaded_file = get_latest_upload()
-                if uploaded_file:
+            if not devices:
+                flash('⚠️ No devices found in database, falling back to CSV', 'warning')
+                devices = get_devices_from_csv_fallback()
+            
+            if not devices:
+                flash('❌ No devices found in database or CSV. Please run Identify scan first.', 'error')
+                return render_template('detect.html', scan_results=[])
+            
+            flash(f'📡 Found {len(devices)} devices. Starting comprehensive scan...', 'info')
+            
+            # Limit to first 5 devices for demo
+            devices = devices[:5]
+            
+            # Step 2: For each device, run nmap, Shodan, and generate dorks
+            for idx, device in enumerate(devices):
+                ip = device.get('ip')
+                if not ip:
+                    continue
+                
+                device_result = {
+                    'device': device,
+                    'nmap_results': None,
+                    'shodan_results': None,
+                    'google_dorks': [],
+                    'vulnerabilities': [],
+                    'services': [],
+                    'risk_level': 'LOW'
+                }
+                
+                # Step 2a: Run nmap version scan
+                try:
+                    nmap_data = run_nmap_version_scan(ip, device.get('open_ports'))
+                    device_result['nmap_results'] = nmap_data
+                    
+                    if nmap_data['scan_status'] == 'success':
+                        device_result['services'].extend(nmap_data['services'])
+                        flash(f'✅ Nmap scan completed for {ip}', 'success')
+                    else:
+                        flash(f'⚠️ Nmap scan failed for {ip}: {nmap_data.get("error")}', 'warning')
+                except Exception as e:
+                    flash(f'❌ Nmap scan error for {ip}: {str(e)}', 'error')
+                
+                # Step 2b: Query Shodan for vulnerabilities
+                if shodan_api_key:
                     try:
-                        detection_results = data_analyzer.detect_anomalies(uploaded_file)
-                        if 'error' in detection_results:
-                            flash(f'❌ Anomaly detection failed: {detection_results["error"]}', 'error')
+                        shodan_data = query_shodan_for_vulnerabilities(ip, shodan_api_key)
+                        device_result['shodan_results'] = shodan_data
+                        
+                        if shodan_data['status'] == 'success':
+                            # Add vulnerabilities from Shodan
+                            for vuln in shodan_data['vulnerabilities']:
+                                cve_id = vuln['cve_id']
+                                cve_details = lookup_cve_details(cve_id)
+                                device_result['vulnerabilities'].append(cve_details)
+                            
+                            # Merge Shodan services with nmap services
+                            for svc in shodan_data['services']:
+                                if svc not in device_result['services']:
+                                    device_result['services'].append(svc)
+                            
+                            flash(f'✅ Shodan scan completed for {ip}', 'success')
                         else:
-                            flash(f'⚠️ Found {detection_results["total_anomalies"]} anomalous devices', 'success')
+                            flash(f'⚠️ Shodan scan: {shodan_data.get("error")}', 'warning')
                     except Exception as e:
-                        flash(f'❌ Anomaly detection failed: {str(e)}', 'error')
-                else:
-                    flash('❌ Please upload a dataset first', 'error')
-            
-            elif 'google_dorking' in request.form:
-                search_terms = request.form.get('dork_terms', '')
-                device_type = request.form.get('device_type', '')
+                        flash(f'❌ Shodan query error for {ip}: {str(e)}', 'error')
                 
+                # Step 2c: Generate Google dorks
                 try:
-                    dorking_results = vuln_scanner.google_dorking(search_terms, device_type)
-                    flash(f'🌐 Generated {len(dorking_results)} Google dorking queries', 'success')
+                    device_info_for_dorks = {
+                        'ip': ip,
+                        'device_type': device.get('device_type'),
+                        'manufacturer': device.get('manufacturer'),
+                        'services': device_result['services']
+                    }
+                    dorks = generate_google_dorks(device_info_for_dorks)
+                    device_result['google_dorks'] = dorks
                 except Exception as e:
-                    flash(f'❌ Google dorking failed: {str(e)}', 'error')
+                    flash(f'❌ Google dork generation error for {ip}: {str(e)}', 'error')
+                
+                # Step 3: Calculate risk level
+                vuln_count = len(device_result['vulnerabilities'])
+                if vuln_count >= 5:
+                    device_result['risk_level'] = 'CRITICAL'
+                elif vuln_count >= 3:
+                    device_result['risk_level'] = 'HIGH'
+                elif vuln_count >= 1:
+                    device_result['risk_level'] = 'MEDIUM'
+                else:
+                    device_result['risk_level'] = 'LOW'
+                
+                scan_results.append(device_result)
+            
+            flash(f'🎯 Scan completed! Analyzed {len(scan_results)} devices.', 'success')
         
-        return render_template('detect.html',
-                             detection_results=detection_results,
-                             cve_results=cve_results,
-                             dorking_results=dorking_results)
-                             
+        return render_template('detect.html', scan_results=scan_results)
+        
     except Exception as e:
-        flash(f'❌ System error: {str(e)}', 'error')
-        return render_template('detect.html')
+        flash(f'❌ Detection error: {str(e)}', 'error')
+        return render_template('detect.html', scan_results=[])
 
 # NEW: Enhanced Respond Route with Incident Management
 @app.route('/respond', methods=['GET', 'POST'])

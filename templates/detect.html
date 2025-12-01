@@ -2,228 +2,187 @@
 <div class="row">
   <div class="col-12">
     <h2><i class="fas fa-search"></i> NIST Phase 3: DETECT</h2>
-    <p class="lead">Vulnerability Scanning and Anomaly Detection</p>
+    <p class="lead">Comprehensive Vulnerability Detection & Analysis</p>
   </div>
 </div>
 
-<div class="row mt-4">
-  <div class="col-md-6">
-    <div class="card">
-      <div class="card-header bg-danger text-white">
-        <h5><i class="fas fa-bug"></i> Vulnerability Scanning</h5>
-      </div>
-      <div class="card-body">
-        <form method="POST">
-          <div class="mb-3">
-            <label class="form-label">Device Type:</label>
-            <select name="device_type" class="form-select">
-              <option value="Camera">Camera</option>
-              <option value="Router">Router</option>
-              <option value="Printer">Printer</option>
-              <option value="IoT Sensor">IoT Sensor</option>
-              <option value="Smart TV">Smart TV</option>
-              <option value="Industrial">Industrial IoT</option>
-            </select>
-          </div>
-          <div class="mb-3">
-            <label class="form-label">Vendor:</label>
-            <input
-              type="text"
-              name="vendor"
-              class="form-control"
-              placeholder="e.g., Hikvision, Cisco"
-            />
-          </div>
-          <button
-            type="submit"
-            name="scan_vulnerabilities"
-            class="btn btn-danger"
-          >
-            <i class="fas fa-search"></i> Scan for Vulnerabilities
-          </button>
-        </form>
-      </div>
-    </div>
-  </div>
-
-  <div class="col-md-6">
-    <div class="card">
-      <div class="card-header bg-warning">
-        <h5><i class="fas fa-chart-line"></i> Anomaly Detection</h5>
-      </div>
-      <div class="card-body">
-        <form method="POST">
-          <button type="submit" name="detect_anomalies" class="btn btn-warning">
-            <i class="fas fa-radar"></i> Detect Anomalies
-          </button>
-        </form>
-      </div>
-    </div>
-
-    <div class="card mt-3">
-      <div class="card-header bg-info text-white">
-        <h5><i class="fas fa-google"></i> Google Dorking</h5>
-      </div>
-      <div class="card-body">
-        <form method="POST">
-          <div class="mb-3">
-            <label class="form-label">Search Terms:</label>
-            <input
-              type="text"
-              name="dork_terms"
-              class="form-control"
-              placeholder="e.g., Hikvision camera vulnerability"
-            />
-          </div>
-          <button type="submit" name="google_dorking" class="btn btn-info">
-            <i class="fas fa-search"></i> Google Dork Search
-          </button>
-        </form>
-      </div>
-    </div>
-  </div>
-</div>
-
-{% if cve_results %}
+<!-- Start Detection Button -->
 <div class="row mt-4">
   <div class="col-12">
-    <div class="card">
-      <div class="card-header bg-danger text-white">
-        <h5><i class="fas fa-shield-virus"></i> CVE Vulnerability Report</h5>
+    <div class="card border-primary">
+      <div class="card-header bg-primary text-white">
+        <h5><i class="fas fa-play-circle"></i> Start Comprehensive Detection</h5>
       </div>
       <div class="card-body">
-        {% for cve_id, details in cve_results.items() %}
-        <div
-          class="card mb-3 border-{{ 'danger' if details.severity == 'High' else 'warning' if details.severity == 'Medium' else 'info' }}"
-        >
-          <div class="card-header">
-            <strong>{{ cve_id }}</strong>
-            <span
-              class="badge bg-{{ 'danger' if details.severity == 'High' else 'warning' if details.severity == 'Medium' else 'info' }} float-end"
-            >
-              CVSS: {{ details.cvss }} | {{ details.severity }}
-            </span>
-          </div>
-          <div class="card-body">
-            <p>{{ details.description }}</p>
-            <div class="row">
-              <div class="col-md-6">
-                <strong>Affected Devices:</strong>
-                <ul>
-                  {% for device in details.affected_devices %}
-                  <li>{{ device }}</li>
-                  {% endfor %}
-                </ul>
-              </div>
-              <div class="col-md-6">
-                <strong>Remediation:</strong>
-                <p>{{ details.remediation }}</p>
-              </div>
-            </div>
-            {% if details.exploit_available %}
-            <div class="alert alert-warning">
-              <i class="fas fa-exclamation-triangle"></i>
-              <strong>Exploit Available:</strong> {{ details.exploit_details }}
-            </div>
-            {% endif %}
-          </div>
-        </div>
-        {% endfor %}
+        <p class="mb-3">
+          This will scan devices from the SQL database (from Identify phase) or fallback to CSV data.
+          For each device, it will:
+        </p>
+        <ul>
+          <li><strong>Nmap Version Scan:</strong> Detect services and versions</li>
+          <li><strong>Shodan Lookup:</strong> Find known vulnerabilities</li>
+          <li><strong>Google Dorking:</strong> Generate exposure queries</li>
+          <li><strong>CVE Database:</strong> Lookup vulnerability details</li>
+        </ul>
+        <form method="POST">
+          <button type="submit" name="start_detection" class="btn btn-lg btn-primary">
+            <i class="fas fa-radar"></i> Start Detection Scan
+          </button>
+        </form>
       </div>
     </div>
   </div>
 </div>
-{% endif %} {% if detection_results %}
+
+<!-- Scan Results -->
+{% if scan_results %}
 <div class="row mt-4">
   <div class="col-12">
-    <div class="card">
-      <div class="card-header bg-warning">
+    <div class="alert alert-success">
+      <h5><i class="fas fa-check-circle"></i> Scan Complete</h5>
+      <p>Analyzed {{ scan_results|length }} device(s) with comprehensive vulnerability detection.</p>
+    </div>
+  </div>
+</div>
+
+{% for result in scan_results %}
+<div class="row mt-4">
+  <div class="col-12">
+    <div class="card border-{{ 'danger' if result.risk_level == 'CRITICAL' else 'warning' if result.risk_level == 'HIGH' else 'info' if result.risk_level == 'MEDIUM' else 'success' }}">
+      <div class="card-header bg-{{ 'danger' if result.risk_level == 'CRITICAL' else 'warning' if result.risk_level == 'HIGH' else 'info' if result.risk_level == 'MEDIUM' else 'success' }} text-white">
         <h5>
-          <i class="fas fa-exclamation-triangle"></i> Anomaly Detection Report
+          <i class="fas fa-desktop"></i> Device: {{ result.device.ip }}
+          <span class="badge bg-light text-dark float-end">Risk: {{ result.risk_level }}</span>
         </h5>
+        <p class="mb-0">
+          {% if result.device.hostname %}<strong>Hostname:</strong> {{ result.device.hostname }} | {% endif %}
+          {% if result.device.device_type %}<strong>Type:</strong> {{ result.device.device_type }} | {% endif %}
+          {% if result.device.manufacturer %}<strong>Manufacturer:</strong> {{ result.device.manufacturer }}{% endif %}
+        </p>
       </div>
       <div class="card-body">
-        <div
-          class="alert alert-{{ 'danger' if detection_results.total_anomalies > 5 else 'warning' if detection_results.total_anomalies > 2 else 'info' }}"
-        >
-          <h6>Detection Summary</h6>
-          <p>
-            Found {{ detection_results.total_anomalies }} anomalous devices out
-            of {{ detection_results.total_devices }} total devices
-          </p>
-        </div>
-
-        <div class="table-responsive">
-          <table class="table table-striped">
-            <thead>
+        
+        <!-- Services Detected -->
+        {% if result.services %}
+        <h6 class="border-bottom pb-2"><i class="fas fa-cogs"></i> Services Detected ({{ result.services|length }})</h6>
+        <div class="table-responsive mb-4">
+          <table class="table table-sm table-striped">
+            <thead class="table-light">
               <tr>
-                <th>Device ID</th>
-                <th>Device Type</th>
-                <th>Anomaly Score</th>
-                <th>Risk Level</th>
-                <th>Suspicious Metrics</th>
-                <th>Recommendation</th>
+                <th>Port</th>
+                <th>Protocol</th>
+                <th>State</th>
+                <th>Service</th>
+                <th>Product</th>
+                <th>Version</th>
+                <th>Details</th>
               </tr>
             </thead>
             <tbody>
-              {% for device in detection_results.anomalous_devices %}
+              {% for svc in result.services %}
               <tr>
-                <td>{{ device.device_id }}</td>
-                <td>{{ device.device_type }}</td>
-                <td>
-                  <span
-                    class="badge bg-{{ 'danger' if device.anomaly_score > 7 else 'warning' if device.anomaly_score > 4 else 'info' }}"
-                  >
-                    {{ device.anomaly_score }}
-                  </span>
-                </td>
-                <td>
-                  <span
-                    class="badge bg-{{ 'danger' if device.risk_level == 'High' else 'warning' if device.risk_level == 'Medium' else 'info' }}"
-                  >
-                    {{ device.risk_level }}
-                  </span>
-                </td>
-                <td>
-                  {% for metric in device.suspicious_metrics %}
-                  <span class="badge bg-light text-dark">{{ metric }}</span>
-                  {% endfor %}
-                </td>
-                <td>{{ device.recommendation }}</td>
+                <td><span class="badge bg-primary">{{ svc.port }}</span></td>
+                <td>{{ svc.protocol or '-' }}</td>
+                <td>{{ svc.state or '-' }}</td>
+                <td>{{ svc.service or '-' }}</td>
+                <td>{{ svc.product or '-' }}</td>
+                <td>{{ svc.version or '-' }}</td>
+                <td><small>{{ svc.version_info or svc.banner or '-' }}</small></td>
               </tr>
               {% endfor %}
             </tbody>
           </table>
         </div>
-      </div>
-    </div>
-  </div>
-</div>
-{% endif %} {% if dorking_results %}
-<div class="row mt-4">
-  <div class="col-12">
-    <div class="card">
-      <div class="card-header bg-info text-white">
-        <h5><i class="fas fa-google"></i> Google Dorking Results</h5>
-      </div>
-      <div class="card-body">
-        <div class="list-group">
-          {% for result in dorking_results %}
-          <a href="#" class="list-group-item list-group-item-action">
-            <div class="d-flex w-100 justify-content-between">
-              <h6 class="mb-1">{{ result.title }}</h6>
-              <small
-                class="text-{{ 'danger' if result.risk == 'High' else 'warning' }}"
-                >{{ result.risk }}</small
-              >
+        {% else %}
+        <div class="alert alert-warning mb-4">
+          <i class="fas fa-exclamation-triangle"></i> No services detected. Nmap scan may have failed or device is offline.
+        </div>
+        {% endif %}
+
+        <!-- Vulnerabilities Found -->
+        {% if result.vulnerabilities %}
+        <h6 class="border-bottom pb-2 text-danger"><i class="fas fa-shield-virus"></i> Vulnerabilities Found ({{ result.vulnerabilities|length }})</h6>
+        {% for vuln in result.vulnerabilities %}
+        <div class="card mb-3 border-{{ 'danger' if vuln.severity == 'CRITICAL' or vuln.severity == 'HIGH' else 'warning' if vuln.severity == 'MEDIUM' else 'info' }}">
+          <div class="card-header bg-{{ 'danger' if vuln.severity == 'CRITICAL' or vuln.severity == 'HIGH' else 'warning' if vuln.severity == 'MEDIUM' else 'secondary' }} text-white">
+            <strong>{{ vuln.cve_id }}</strong>
+            {% if vuln.cvss_score %}
+            <span class="badge bg-light text-dark float-end">CVSS: {{ vuln.cvss_score }} | {{ vuln.severity }}</span>
+            {% endif %}
+          </div>
+          <div class="card-body">
+            <p>{{ vuln.description or 'No description available' }}</p>
+            {% if vuln.published_date %}
+            <p class="mb-1"><strong>Published:</strong> {{ vuln.published_date }}</p>
+            {% endif %}
+            {% if vuln.references %}
+            <p class="mb-0"><strong>References:</strong></p>
+            <ul>
+              {% for ref in vuln.references %}
+              <li><a href="{{ ref }}" target="_blank">{{ ref }}</a></li>
+              {% endfor %}
+            </ul>
+            {% endif %}
+          </div>
+        </div>
+        {% endfor %}
+        {% else %}
+        <h6 class="border-bottom pb-2"><i class="fas fa-shield-check"></i> Vulnerabilities</h6>
+        <div class="alert alert-success mb-4">
+          <i class="fas fa-check-circle"></i> No known vulnerabilities found in Shodan database for this device.
+        </div>
+        {% endif %}
+
+        <!-- Google Dorks -->
+        {% if result.google_dorks %}
+        <h6 class="border-bottom pb-2"><i class="fab fa-google"></i> Google Dork Queries ({{ result.google_dorks|length }})</h6>
+        <div class="list-group mb-4">
+          {% for dork in result.google_dorks %}
+          <div class="list-group-item">
+            <div class="d-flex w-100 justify-content-between align-items-center">
+              <div>
+                <p class="mb-1"><strong>{{ dork.description }}</strong></p>
+                <code class="text-muted">{{ dork.query }}</code>
+              </div>
+              <a href="{{ dork.url }}" target="_blank" class="btn btn-sm btn-outline-primary">
+                <i class="fas fa-search"></i> Search
+              </a>
             </div>
-            <p class="mb-1">{{ result.description }}</p>
-            <small>{{ result.url }}</small>
-          </a>
+          </div>
           {% endfor %}
         </div>
+        {% endif %}
+
+        <!-- Nmap Scan Status -->
+        {% if result.nmap_results %}
+        <div class="accordion" id="accordion{{ loop.index }}">
+          <div class="accordion-item">
+            <h2 class="accordion-header">
+              <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#nmapDetails{{ loop.index }}">
+                <i class="fas fa-info-circle me-2"></i> Nmap Scan Details
+              </button>
+            </h2>
+            <div id="nmapDetails{{ loop.index }}" class="accordion-collapse collapse" data-bs-parent="#accordion{{ loop.index }}">
+              <div class="accordion-body">
+                <p><strong>Scan Status:</strong> 
+                  <span class="badge bg-{{ 'success' if result.nmap_results.scan_status == 'success' else 'danger' }}">
+                    {{ result.nmap_results.scan_status }}
+                  </span>
+                </p>
+                {% if result.nmap_results.error %}
+                <p class="text-danger"><strong>Error:</strong> {{ result.nmap_results.error }}</p>
+                {% endif %}
+              </div>
+            </div>
+          </div>
+        </div>
+        {% endif %}
+
       </div>
     </div>
   </div>
 </div>
-{% endif %} {% endblock %}
+{% endfor %}
+{% endif %}
+
+{% endblock %}
