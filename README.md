@@ -401,6 +401,13 @@ Add to the `setup-python` step to test across multiple Python versions.
    pytest -q
    ```
 
+### Coverage Reports
+- CI runs `pytest` with coverage (`pytest --cov=. --cov-report=term-missing`).
+- To see coverage locally:
+   ```cmd
+   pytest --cov=. --cov-report=term-missing
+   ```
+
 
 ---
 
