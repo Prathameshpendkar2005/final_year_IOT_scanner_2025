@@ -1,5 +1,6 @@
 # IoT NIST Monitor
 
+[![CI](https://github.com/Prathamesh6607/Demo/actions/workflows/python-app.yml/badge.svg)](https://github.com/Prathamesh6607/Demo/actions/workflows/python-app.yml)
 [![Python Version](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://www.python.org/downloads/)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
@@ -26,6 +27,7 @@ Comprehensive IoT security monitoring aligned with NIST Cybersecurity Framework 
 - [Project Structure](#project-structure)
 - [Troubleshooting](#troubleshooting)
 - [Contributing](#contributing)
+ - [Continuous Integration](#continuous-integration)
 
 ---
 
@@ -350,6 +352,55 @@ This is a final year academic project. For suggestions or issues:
 2. Create a feature branch
 3. Make your changes
 4. Submit a pull request
+
+---
+
+## 🧪 Continuous Integration
+
+This repository uses GitHub Actions to automatically:
+- Set up Python 3.9
+- Install dependencies from `requirements.txt`
+- Run lint (flake8) checks
+- Execute tests in the `tests/` folder
+
+Workflow file: `.github/workflows/python-app.yml`
+
+Badge at top shows current CI status. To add more tests, create files under `tests/` and push to `main` or open a PR.
+
+### Enable Suggested Workflows in GitHub
+
+In the GitHub UI, you may see “Suggested workflows” such as:
+- Python application
+- Python Package using Anaconda
+- Python package
+
+This project already includes a working Python application workflow targeting Python 3.9. If you want to adopt additional suggested workflows (e.g., Anaconda-based), you can add more YAML files under `.github/workflows/` and adjust the `python-version` or environment steps as needed.
+
+Matrix builds example (optional):
+```yaml
+strategy:
+   matrix:
+      python-version: ["3.9", "3.10", "3.11"]
+```
+Add to the `setup-python` step to test across multiple Python versions.
+
+### How to Use CI
+
+- **Triggers**: CI runs automatically on every `push` and `pull_request` targeting `main`.
+- **View Results**: In GitHub, open the repo → "Actions" tab → select the latest run; or check the PR "Checks" tab.
+- **Rerun**: From a workflow run page, click "Re-run jobs" to retry failed runs.
+- **Add Tests**: Place pytest tests under `tests/` (e.g., `tests/test_example.py`) and commit.
+- **Local Reproduction**:
+   ```cmd
+   python -m venv venv
+   venv\Scripts\activate
+   python -m pip install --upgrade pip
+   pip install -r requirements.txt
+   pip install flake8 pytest
+   flake8 .
+   pytest -q
+   ```
+
 
 ---
 
