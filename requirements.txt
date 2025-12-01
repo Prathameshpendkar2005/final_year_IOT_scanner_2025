@@ -1,45 +1,52 @@
+# Python 3.9+ Compatible Requirements
+# Last Updated: December 2025
+
 # Flask and Web Framework
-Flask>=2.3.0
-Flask-CORS>=4.0.0
-Werkzeug>=2.3.0
+Flask>=2.0.3,<3.0.0
+Flask-CORS>=3.0.10
+Werkzeug>=2.0.3,<3.0.0
 
 # Database
-Flask-SQLAlchemy>=3.0.0
-SQLAlchemy>=2.0.0
+Flask-SQLAlchemy>=2.5.1
+SQLAlchemy>=1.4.0,<2.0.0
 
 # Data Processing and Analysis
-pandas>=2.0.0
-numpy>=1.24.0
-scikit-learn>=1.3.0
+pandas>=1.3.5
+numpy>=1.21.0,<1.25.0
+scikit-learn>=1.0.2
 
 # HTTP Requests
-requests>=2.31.0
+requests>=2.27.0
 
 # AWS IoT
-awsiotsdk>=1.26.0
+awsiotsdk>=1.11.0
 AWSIoTPythonSDK>=1.5.0
-boto3>=1.28.0
-botocore>=1.31.0
+boto3>=1.24.0
+botocore>=1.27.0
 
 # Network Scanning
 python-nmap>=0.7.1
 netifaces>=0.11.0
 
 # Bluetooth
-bleak>=0.21.0
+bleak>=0.19.0
 
-# Async Support
-asyncio-mqtt>=0.16.0
+# Async Support (asyncio is built-in for Python 3.9+)
+asyncio-mqtt>=0.13.0
 
 # Security and Cryptography
-cryptography>=41.0.0
+cryptography>=38.0.0
 
 # Data Validation
-jsonschema>=4.19.0
+jsonschema>=4.4.0
 
 # Utilities
 python-dateutil>=2.8.2
-pytz>=2023.3
+pytz>=2022.1
 
 # Development Tools (optional but recommended)
-python-dotenv>=1.0.0
+python-dotenv>=0.20.0
+
+# Additional dependencies
+MarkupSafe>=2.0.1
+Jinja2>=3.0.3
